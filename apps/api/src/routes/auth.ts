@@ -1,20 +1,78 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { asyncHandler, err, parseBody } from '../errors.js';
+import { AppError, asyncHandler, err, parseBody } from '../errors.js';
 import { models } from '../models.js';
 import {
-  authOf, clearAuthCookies, COOKIE, consumeSingleUseToken, createSession, createSingleUseToken, hashPassword,
-  listWorkspaces, normaliseEmail, optionalAuth, passwordProblem, requireAuth, revokeAllUserSessions, revokeSession,
-  rotateSession, verifyPassword
+  authOf, clearAuthCookies, consumeEmailVerifyOtp, consumeSingleUseToken, COOKIE, createEmailVerificationChallenge,
+  createSession, createSingleUseToken, getEmailResendCooldownSeconds, hashPassword, listWorkspaces, normaliseEmail,
+  optionalAuth, passwordProblem, requireAuth, revokeAllUserSessions, revokeSession, rotateSession, verifyPassword
 } from '../security.js';
-import { getDemoClockInfo } from '../clock.js';
+import { getDemoClockInfo, realNow } from '../clock.js';
 import { sendMail } from '../mail.js';
 import { recordAudit } from '../audit.js';
 import { runTransaction } from '../db.js';
 
-const { User, Session, VerificationRequest, Membership, Invitation, StartupProfile, Organisation } = models;
+const { User, Session, Token, VerificationRequest, Membership, Invitation, StartupProfile, Organisation } = models;
 export const authRouter = Router();
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildVerificationEmail(email: string, otp: string, link: string, isResend = false) {
+  const safeOtp = escapeHtml(otp);
+  const safeLink = escapeHtml(link);
+  const intro = isResend
+    ? 'Use this new 6-digit verification code or single-use link to confirm your PilotDocket email address. Any previous code or link is now inactive.'
+    : 'Confirm your email address for PilotDocket using either the 6-digit verification code or the single-use link below.';
+  const text = `${intro}\n\nVerification code: ${otp}\n(Expires in 10 minutes · up to 5 attempts)\n\nOr open the single-use verification link below (expires in 24 hours).\nIf you did not request this, ignore this message.`;
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4ee;font-family:Arial,Helvetica,sans-serif;color:#10262d;">
+  <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #d9d6cc;border-radius:10px;padding:28px;">
+    <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#0a5e52;font-weight:700;">PilotDocket · Email Verification</p>
+    <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#10262d;">Confirm your email address</h1>
+    <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#4a5a60;">${escapeHtml(intro)}</p>
+    <div style="background:#f4f4ee;border:1px solid #d9d6cc;border-radius:8px;padding:16px;text-align:center;margin:0 0 18px;">
+      <p style="margin:0 0 6px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#4a5a60;">6-digit verification code</p>
+      <p style="margin:0;font-family:'Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:0.28em;color:#10262d;">${safeOtp}</p>
+      <p style="margin:8px 0 0;font-size:12px;color:#4a5a60;">Expires in 10 minutes · max 5 attempts</p>
+    </div>
+    <p style="margin:0 0 12px;font-size:13px;color:#4a5a60;text-align:center;">— or click the link instead —</p>
+    <p style="text-align:center;margin:0 0 18px;">
+      <a href="${safeLink}" style="display:inline-block;background:#0a5e52;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:6px;">Confirm email address</a>
+    </p>
+    <p style="margin:0;font-size:12px;line-height:1.5;color:#6b797e;">Link expires in 24 hours and works once. Requested for ${escapeHtml(email)}. If you did not sign up, you can safely ignore this message.</p>
+  </div>
+</body></html>`;
+  return { text, html };
+}
+
+async function markEmailConfirmed(user: any, reqId: unknown, via: 'LINK' | 'OTP', invalidateTokenId?: any) {
+  await runTransaction(async (session) => {
+    if (!user.emailVerifiedAt) {
+      user.emailVerifiedAt = new Date();
+      await user.save({ session });
+    }
+    if (invalidateTokenId) {
+      await Token.updateOne({ _id: invalidateTokenId }, { $set: { otpHash: null } }, { session });
+    }
+    await Token.updateMany(
+      { userId: user._id, purpose: 'EMAIL_VERIFY', usedAt: null },
+      { $set: { usedAt: realNow(), otpHash: null } },
+      { session }
+    );
+    const reqDoc = await VerificationRequest.findOne({ userId: user._id, status: { $in: ['DRAFT', 'EMAIL_CONFIRMED'] } }).sort({ updatedAt: -1 }).session(session);
+    if (reqDoc && reqDoc.status === 'DRAFT') {
+      reqDoc.status = 'EMAIL_CONFIRMED';
+      await reqDoc.save({ session });
+    }
+    await recordAudit({
+      actor: { userId: String(user._id), name: user.name, role: 'applicant' },
+      action: 'EMAIL_VERIFIED', entityType: 'User', entityId: String(user._id), afterStatus: 'EMAIL_CONFIRMED',
+      metadata: { via }, requestId: reqId as string | undefined
+    }, session);
+  });
+}
 
 export async function mePayload(user: any, session: any) {
   const workspaces = await listWorkspaces(String(user._id));
@@ -84,15 +142,23 @@ authRouter.post('/register', asyncHandler(async (req, res) => {
     status: 'DRAFT',
     data: { fullName: body.name.trim(), workEmail: email }
   });
-  const raw = await createSingleUseToken(String(user._id), 'EMAIL_VERIFY', 24 * 3600 * 1000, { path: body.path });
+  const challenge = await createEmailVerificationChallenge(String(user._id), body.path);
+  const verifyLink = `${config.appOrigin}/verify-email?token=${challenge.rawToken}`;
+  const mailBody = buildVerificationEmail(email, challenge.otp, verifyLink, false);
   await sendMail({
     to: email,
     subject: 'Confirm your PilotDocket email address',
-    text: `Confirm your email address for PilotDocket. The link works once and expires in 24 hours. If you did not sign up, ignore this message.`,
-    link: `${config.appOrigin}/verify-email?token=${raw}`
+    text: mailBody.text,
+    html: mailBody.html,
+    link: verifyLink
   });
   await recordAudit({ actor: { userId: String(user._id), name: user.name, role: 'applicant' }, action: 'AUTH_REGISTER', entityType: 'User', entityId: String(user._id), afterStatus: 'EMAIL_UNVERIFIED', requestId: (req as any).requestId });
-  res.status(201).json({ message: 'Account created. Check the local mail inbox for the verification link.', next: 'verify-email' });
+  res.status(201).json({
+    message: 'Account created. Enter the 6-digit code or open the link sent to your email.',
+    next: 'verify-email',
+    otpExpiresInSeconds: challenge.otpExpiresInSeconds,
+    resendCooldownSeconds: challenge.resendCooldownSeconds
+  });
 }));
 
 authRouter.post('/verify-email', asyncHandler(async (req, res) => {
@@ -100,21 +166,26 @@ authRouter.post('/verify-email', asyncHandler(async (req, res) => {
   const token = await consumeSingleUseToken(body.token, 'EMAIL_VERIFY');
   const user = await User.findById(token.userId);
   if (!user) throw err.notFound('Account not found');
-  await runTransaction(async (session) => {
-    if (!user.emailVerifiedAt) {
-      user.emailVerifiedAt = new Date();
-      await user.save({ session });
-    }
-    const reqDoc = await VerificationRequest.findOne({ userId: user._id, status: { $in: ['DRAFT', 'EMAIL_CONFIRMED'] } }).sort({ updatedAt: -1 }).session(session);
-    if (reqDoc && reqDoc.status === 'DRAFT') {
-      reqDoc.status = 'EMAIL_CONFIRMED';
-      await reqDoc.save({ session });
-    }
-    await recordAudit({
-      actor: { userId: String(user._id), name: user.name, role: 'applicant' },
-      action: 'EMAIL_VERIFIED', entityType: 'User', entityId: String(user._id), afterStatus: 'EMAIL_CONFIRMED', requestId: (req as any).requestId
-    }, session);
-  });
+  await markEmailConfirmed(user, (req as any).requestId, 'LINK', token._id);
+  const type = token.meta?.path === 'startup' ? 'startup' : 'department';
+  res.json({ verified: true, next: `/onboarding/${type}` });
+}));
+
+authRouter.post('/verify-email-otp', asyncHandler(async (req, res) => {
+  const body = parseBody(z.object({
+    email: z.string().trim().email().max(254),
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit numeric code')
+  }), req.body);
+  const email = normaliseEmail(body.email);
+  const user = await User.findOne({ email });
+  if (!user || user.status !== 'ACTIVE') {
+    throw new AppError(400, 'OTP_INVALID', 'Invalid or expired verification code. Check your email or request a new code.');
+  }
+  if (user.emailVerifiedAt) {
+    throw err.conflict('ALREADY_VERIFIED', 'This email address is already confirmed. Sign in to continue.');
+  }
+  const token = await consumeEmailVerifyOtp(String(user._id), body.otp);
+  await markEmailConfirmed(user, (req as any).requestId, 'OTP', token._id);
   const type = token.meta?.path === 'startup' ? 'startup' : 'department';
   res.json({ verified: true, next: `/onboarding/${type}` });
 }));
@@ -125,16 +196,39 @@ authRouter.post('/resend', asyncHandler(async (req, res) => {
   const user = await User.findOne({ email });
   if (user && user.status === 'ACTIVE') {
     if (body.purpose === 'verify' && !user.emailVerifiedAt) {
+      const retryAfterSeconds = await getEmailResendCooldownSeconds(String(user._id));
+      if (retryAfterSeconds > 0) {
+        throw new AppError(
+          429,
+          'RESEND_COOLDOWN',
+          `Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} before requesting a new code.`,
+          undefined,
+          { retryAfterSeconds }
+        );
+      }
       const reqDoc = await VerificationRequest.findOne({ userId: user._id }).sort({ createdAt: -1 }).lean();
       const path = reqDoc?.type === 'STARTUP' ? 'startup' : 'department';
-      const raw = await createSingleUseToken(String(user._id), 'EMAIL_VERIFY', 24 * 3600 * 1000, { path });
-      await sendMail({ to: email, subject: 'Confirm your PilotDocket email address', text: 'Use this single-use link within 24 hours to confirm your email.', link: `${config.appOrigin}/verify-email?token=${raw}` });
+      const challenge = await createEmailVerificationChallenge(String(user._id), path);
+      const verifyLink = `${config.appOrigin}/verify-email?token=${challenge.rawToken}`;
+      const mailBody = buildVerificationEmail(email, challenge.otp, verifyLink, true);
+      await sendMail({
+        to: email,
+        subject: 'Your new PilotDocket verification code',
+        text: mailBody.text,
+        html: mailBody.html,
+        link: verifyLink
+      });
     } else if (body.purpose === 'reset') {
       const raw = await createSingleUseToken(String(user._id), 'PASSWORD_RESET', 3600 * 1000, {});
       await sendMail({ to: email, subject: 'Reset your PilotDocket password', text: 'Use this single-use link within one hour to reset your password.', link: `${config.appOrigin}/reset-password?token=${raw}` });
     }
   }
-  res.json({ message: 'If that address has an account, a new link is on its way. Check the local mail inbox.' });
+  res.json({
+    message: body.purpose === 'verify'
+      ? 'If that address still needs verification, a fresh 6-digit code and link are on their way.'
+      : 'If that address has an account, a new reset link is on its way.',
+    ...(body.purpose === 'verify' ? { otpExpiresInSeconds: 600, resendCooldownSeconds: 60 } : {})
+  });
 }));
 
 authRouter.post('/login', asyncHandler(async (req, res) => {
@@ -157,7 +251,7 @@ authRouter.post('/login', asyncHandler(async (req, res) => {
     throw generic;
   }
   if (user.status !== 'ACTIVE') throw new (await import('../errors.js')).AppError(403, 'ACCOUNT_UNAVAILABLE', 'This account is not active. Contact support.');
-  if (!user.emailVerifiedAt) throw new (await import('../errors.js')).AppError(403, 'EMAIL_NOT_VERIFIED', 'Confirm your email address first. Check the local mail inbox or request a new link.');
+  if (!user.emailVerifiedAt) throw new (await import('../errors.js')).AppError(403, 'EMAIL_NOT_VERIFIED', 'Confirm your email address first. Enter the 6-digit code or open the link sent to your email, or request a new one.');
   user.failedLogins = 0;
   user.lockedUntil = null;
   await user.save();

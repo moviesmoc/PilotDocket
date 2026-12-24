@@ -16,7 +16,11 @@ export const logger = pino({
       'refreshToken',
       '*.refreshToken',
       'link',
-      '*.link'
+      '*.link',
+      'otp',
+      '*.otp',
+      'otpHash',
+      '*.otpHash'
     ],
     censor: '[redacted]'
   }

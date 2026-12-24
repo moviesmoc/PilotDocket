@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
@@ -281,6 +281,129 @@ export function workspaceOf(req: Request): AuthContext & { membership: any; orga
   const auth = authOf(req);
   if (!auth.membership || !auth.organisation || !auth.role) throw new AppError(403, 'NO_WORKSPACE', 'Select an approved workspace first');
   return auth as AuthContext & { membership: any; organisation: any; role: string };
+}
+
+export const EMAIL_LINK_TTL_MS = 24 * 3600 * 1000;
+export const EMAIL_OTP_TTL_MS = 10 * 60 * 1000;
+export const EMAIL_OTP_MAX_ATTEMPTS = 5;
+export const EMAIL_RESEND_COOLDOWN_MS = 60 * 1000;
+
+export function generateNumericOtp(): string {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+export function hashOtp(userId: string, otp: string): string {
+  return createHmac('sha256', config.jwtSecret).update(`EMAIL_VERIFY_OTP:${userId}:${otp}`).digest('hex');
+}
+
+export function verifyOtpHash(expectedHash: string, userId: string, otp: string): boolean {
+  const actual = Buffer.from(hashOtp(userId, otp), 'hex');
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (actual.length !== expected.length) return false;
+  return timingSafeEqual(actual, expected);
+}
+
+export async function createEmailVerificationChallenge(userId: string, path: 'startup' | 'department'): Promise<{
+  rawToken: string;
+  otp: string;
+  otpExpiresAt: Date;
+  otpExpiresInSeconds: number;
+  resendCooldownSeconds: number;
+}> {
+  const now = realNow();
+  const rawToken = randomToken(32);
+  const otp = generateNumericOtp();
+  const otpExpiresAt = new Date(now.getTime() + EMAIL_OTP_TTL_MS);
+  // Invalidate any older pending link or OTP for this user before issuing a new challenge.
+  await Token.updateMany(
+    { userId, purpose: 'EMAIL_VERIFY', usedAt: null },
+    { $set: { usedAt: now, otpHash: null, otpExpiresAt: null } }
+  );
+  await Token.create({
+    userId,
+    purpose: 'EMAIL_VERIFY',
+    tokenHash: sha256(rawToken),
+    expiresAt: new Date(now.getTime() + EMAIL_LINK_TTL_MS),
+    otpHash: hashOtp(userId, otp),
+    otpExpiresAt,
+    otpAttempts: 0,
+    otpMaxAttempts: EMAIL_OTP_MAX_ATTEMPTS,
+    meta: { path }
+  });
+  return {
+    rawToken,
+    otp,
+    otpExpiresAt,
+    otpExpiresInSeconds: Math.floor(EMAIL_OTP_TTL_MS / 1000),
+    resendCooldownSeconds: Math.floor(EMAIL_RESEND_COOLDOWN_MS / 1000)
+  };
+}
+
+export async function getEmailResendCooldownSeconds(userId: string): Promise<number> {
+  const latest = await Token.findOne({ userId, purpose: 'EMAIL_VERIFY' }).sort({ createdAt: -1 }).lean();
+  if (!latest?.createdAt) return 0;
+  const elapsedMs = realNow().getTime() - new Date(latest.createdAt).getTime();
+  if (elapsedMs >= EMAIL_RESEND_COOLDOWN_MS) return 0;
+  return Math.max(1, Math.ceil((EMAIL_RESEND_COOLDOWN_MS - elapsedMs) / 1000));
+}
+
+export async function consumeEmailVerifyOtp(userId: string, otp: string) {
+  const now = realNow();
+  const token = await Token.findOne({ userId, purpose: 'EMAIL_VERIFY', usedAt: null }).sort({ createdAt: -1 });
+  if (!token) {
+    throw new AppError(400, 'OTP_INVALID', 'No active verification code found. Request a new code.');
+  }
+  const maxAttempts = token.otpMaxAttempts ?? EMAIL_OTP_MAX_ATTEMPTS;
+  if ((token.otpAttempts ?? 0) >= maxAttempts) {
+    throw new AppError(429, 'OTP_LOCKED', 'Too many incorrect attempts. Request a new code.', undefined, { attemptsRemaining: 0 });
+  }
+  if (!token.otpHash) {
+    throw new AppError(400, 'OTP_INVALID', 'No active verification code found. Request a new code.');
+  }
+  if (token.otpExpiresAt && token.otpExpiresAt.getTime() <= now.getTime()) {
+    throw new AppError(410, 'OTP_EXPIRED', 'This verification code has expired. Request a new code.');
+  }
+  if (!verifyOtpHash(token.otpHash, userId, otp)) {
+    const updated = await Token.findOneAndUpdate(
+      { _id: token._id, usedAt: null, otpHash: { $ne: null } },
+      { $inc: { otpAttempts: 1 } },
+      { new: true }
+    );
+    if (!updated) {
+      throw new AppError(400, 'OTP_INVALID', 'This verification code is no longer active. Request a new code.');
+    }
+    const attemptsRemaining = Math.max(0, maxAttempts - (updated.otpAttempts ?? 0));
+    if (attemptsRemaining === 0) {
+      await Token.updateOne({ _id: token._id, otpAttempts: { $gte: maxAttempts } }, { $set: { otpHash: null } });
+      throw new AppError(429, 'OTP_LOCKED', 'Too many incorrect attempts. Request a new code.', undefined, { attemptsRemaining: 0 });
+    }
+    throw new AppError(
+      400,
+      'OTP_INVALID',
+      `Incorrect code. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? '' : 's'} remaining.`,
+      undefined,
+      { attemptsRemaining }
+    );
+  }
+  const consumed = await Token.findOneAndUpdate(
+    {
+      _id: token._id,
+      usedAt: null,
+      otpHash: token.otpHash,
+      otpAttempts: { $lt: maxAttempts },
+      otpExpiresAt: { $gt: now }
+    },
+    { $set: { usedAt: now, otpHash: null } },
+    { new: true }
+  );
+  if (!consumed) {
+    throw new AppError(409, 'OTP_INVALID', 'This verification code was already used, expired, or replaced. Request a new code.');
+  }
+  await Token.updateMany(
+    { userId, purpose: 'EMAIL_VERIFY', usedAt: null },
+    { $set: { usedAt: now, otpHash: null } }
+  );
+  return consumed;
 }
 
 export async function createSingleUseToken(userId: string, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET' | 'INVITE', ttlMs: number, meta: Record<string, any> = {}): Promise<string> {

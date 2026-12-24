@@ -41,8 +41,13 @@ export const Token = reg('Token', new Schema({
   tokenHash: { type: String, required: true, unique: true },
   expiresAt: { type: Date, required: true },
   usedAt: { type: Date, default: null },
+  otpHash: { type: String, default: null },
+  otpExpiresAt: { type: Date, default: null },
+  otpAttempts: { type: Number, default: 0 },
+  otpMaxAttempts: { type: Number, default: 5 },
   meta: { type: Schema.Types.Mixed, default: {} }
 }, { timestamps: true }));
+Token.schema.index({ userId: 1, purpose: 1, createdAt: -1 });
 
 export const Organisation = reg('Organisation', new Schema({
   type: { type: String, enum: ['DEPARTMENT', 'STARTUP'], required: true },

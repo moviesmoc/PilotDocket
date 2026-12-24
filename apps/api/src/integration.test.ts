@@ -171,10 +171,96 @@ describe('PilotDocket API — persistence, permissions and the VAD-01 path', () 
     expect(verified.body.next).toBe('/onboarding/startup');
     const reused = await client.post('/api/v1/auth/verify-email', { token });
     expect(reused.status).toBe(410);
+    const verifyUser: any = await models.User.findOne({ email }).lean();
+    const consumedToken: any = await models.Token.findOne({ userId: verifyUser._id, purpose: 'EMAIL_VERIFY' }).lean();
+    expect(consumedToken.otpHash).toBeNull();
     const login = await client.post('/api/v1/auth/login', { email, password: 'a-long-password-123' });
     expect(login.status).toBe(200);
     const noWorkspace = await client.post('/api/v1/gov/challenges', { title: 'Not allowed' });
     expect(noWorkspace.status).toBe(403);
+  });
+
+  it('supports 6-digit OTP verification with expiry, attempt limit, resend cooldown and link invalidation', async () => {
+    const client = new Client(app);
+    const email = 'otp.flow@startups.example';
+    const mailDir = path.join(rootDir, '.data', 'test-mail');
+    const latestMail = () => {
+      const files = fs.readdirSync(mailDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(mailDir, f), 'utf8')));
+      return files.reverse().find((m) => m.to === email);
+    };
+    const extractOtp = (text: string) => /Verification code:\s*(\d{6})/.exec(text)![1]!;
+    const wrongOtp = (realOtp: string) => (realOtp === '000000' ? '999999' : '000000');
+
+    // Register issues both OTP and link without leaking either in API JSON.
+    const reg = await client.post('/api/v1/auth/register', { path: 'startup', name: 'OTP Flow', email, password: 'a-long-password-123', passwordConfirm: 'a-long-password-123' });
+    expect(reg.status).toBe(201);
+    expect(reg.body.otpExpiresInSeconds).toBe(600);
+    expect(reg.body.resendCooldownSeconds).toBe(60);
+    expect(JSON.stringify(reg.body)).not.toMatch(/token=|\d{6}/);
+
+    const firstMail = latestMail();
+    expect(firstMail).toBeTruthy();
+    const otp1 = extractOtp(firstMail.text);
+    const linkToken1 = /token=([A-Za-z0-9_-]+)/.exec(firstMail.link)![1]!;
+
+    // Stored OTP must be hashed, never plaintext.
+    const userDoc: any = await models.User.findOne({ email }).lean();
+    const tokenDoc1: any = await models.Token.findOne({ userId: userDoc._id, purpose: 'EMAIL_VERIFY', usedAt: null }).lean();
+    expect(tokenDoc1.otpHash).toBeTruthy();
+    expect(tokenDoc1.otpHash).not.toBe(otp1);
+
+    // Resend immediately hits 60-second cooldown.
+    const tooSoon = await client.post('/api/v1/auth/resend', { email, purpose: 'verify' });
+    expect(tooSoon.status).toBe(429);
+    expect(tooSoon.body.error.code).toBe('RESEND_COOLDOWN');
+    expect(tooSoon.body.error.details.retryAfterSeconds).toBeGreaterThan(0);
+
+    // 4 wrong attempts decrement remaining; 5th locks out even if the real OTP is then tried.
+    const bad1 = await client.post('/api/v1/auth/verify-email-otp', { email, otp: wrongOtp(otp1) });
+    expect(bad1.status).toBe(400);
+    expect(bad1.body.error.code).toBe('OTP_INVALID');
+    expect(bad1.body.error.details.attemptsRemaining).toBe(4);
+    for (let i = 0; i < 3; i++) {
+      const r = await client.post('/api/v1/auth/verify-email-otp', { email, otp: wrongOtp(otp1) });
+      expect(r.status).toBe(400);
+    }
+    const locked = await client.post('/api/v1/auth/verify-email-otp', { email, otp: wrongOtp(otp1) });
+    expect(locked.status).toBe(429);
+    expect(locked.body.error.code).toBe('OTP_LOCKED');
+    const afterLock = await client.post('/api/v1/auth/verify-email-otp', { email, otp: otp1 });
+    expect(afterLock.status).toBe(429);
+    expect(afterLock.body.error.code).toBe('OTP_LOCKED');
+
+    // Backdate createdAt past 60s cooldown directly on the collection (Mongoose keeps createdAt immutable).
+    await models.Token.collection.updateOne({ _id: tokenDoc1._id }, { $set: { createdAt: new Date(Date.now() - 61_000) } });
+    const resend = await client.post('/api/v1/auth/resend', { email, purpose: 'verify' });
+    expect(resend.status).toBe(200);
+    const secondMail = latestMail();
+    const otp2 = extractOtp(secondMail.text);
+    const linkToken2 = /token=([A-Za-z0-9_-]+)/.exec(secondMail.link)![1]!;
+    expect(linkToken2).not.toBe(linkToken1);
+    const oldLink = await client.post('/api/v1/auth/verify-email', { token: linkToken1 });
+    expect(oldLink.status).toBe(410);
+
+    // Expired OTP is rejected with 410 OTP_EXPIRED.
+    const tokenDoc2: any = await models.Token.findOne({ userId: userDoc._id, purpose: 'EMAIL_VERIFY', usedAt: null }).lean();
+    await models.Token.updateOne({ _id: tokenDoc2._id }, { $set: { otpExpiresAt: new Date(Date.now() - 1000) } });
+    const expired = await client.post('/api/v1/auth/verify-email-otp', { email, otp: otp2 });
+    expect(expired.status).toBe(410);
+    expect(expired.body.error.code).toBe('OTP_EXPIRED');
+
+    // Restore expiry, verify with valid OTP, confirm onboarding path & VerificationRequest, and confirm companion link is invalidated.
+    await models.Token.updateOne({ _id: tokenDoc2._id }, { $set: { otpExpiresAt: new Date(Date.now() + 600_000) } });
+    const ok = await client.post('/api/v1/auth/verify-email-otp', { email, otp: otp2 });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ verified: true, next: '/onboarding/startup' });
+    const reqDoc: any = await models.VerificationRequest.findOne({ userId: userDoc._id }).lean();
+    expect(reqDoc.status).toBe('EMAIL_CONFIRMED');
+    const companionLink = await client.post('/api/v1/auth/verify-email', { token: linkToken2 });
+    expect(companionLink.status).toBe(410);
+    const replayOtp = await client.post('/api/v1/auth/verify-email-otp', { email, otp: otp2 });
+    expect(replayOtp.status).toBe(409);
+    expect(replayOtp.body.error.code).toBe('ALREADY_VERIFIED');
   });
 
   it('requires an independent administrator decision before a pending officer gets authority', async () => {

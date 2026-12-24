@@ -59,7 +59,7 @@ export function createApp() {
   const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: config.rateLimitMax, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait and try again.' } } });
   // Sensitive credential endpoints are rate-limited. Session reads (/auth/me) are not, so normal
   // navigation and reloads never consume the credential attempt budget.
-  api.use(['/auth/register', '/auth/verify-email', '/auth/resend', '/auth/login', '/auth/forgot-password', '/auth/reset-password', '/auth/accept-invite', '/auth/me/password'], authLimiter);
+  api.use(['/auth/register', '/auth/verify-email', '/auth/verify-email-otp', '/auth/resend', '/auth/login', '/auth/forgot-password', '/auth/reset-password', '/auth/accept-invite', '/auth/me/password'], authLimiter);
 
   api.use('/auth', authRouter);
   api.use('/public', publicRouter);

@@ -8,6 +8,7 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  html?: string;
   link?: string;
 }
 
@@ -26,7 +27,8 @@ export async function sendMail(message: MailMessage): Promise<void> {
       from: config.smtpFrom,
       to: message.to,
       subject: message.subject,
-      text: message.link ? `${message.text}\n\n${message.link}` : message.text
+      text: message.link ? `${message.text}\n\n${message.link}` : message.text,
+      ...(message.html ? { html: message.html } : {})
     });
     logger.info({ event: 'mail_sent_smtp', host: config.smtpHost, authenticated: useAuth }, 'Mail sent through configured SMTP');
     return;

@@ -201,7 +201,7 @@ function SignUpForm({ path }: { path: 'startup' | 'department' }) {
       step={{ steps: ['Verify email', 'Organisation details', 'Review'], current: 1 }}
       kicker={isDept ? 'Department officer sign-up' : 'Startup sign-up'}
       title={isDept ? 'Request department access' : 'Create your startup account'}
-      description="Create your credentials first. We will issue a single-use verification link before unlocking the onboarding form."
+      description="Create your credentials first. We will email you a 6-digit verification code and a single-use link before unlocking the onboarding form."
       asideTitle={isDept ? 'Verified email ≠ verified authority' : 'Reviewed profile, not self-certification'}
       aside={isDept ? (
         <>
@@ -224,7 +224,7 @@ function SignUpForm({ path }: { path: 'startup' | 'department' }) {
       }}>
         {err ? <ErrorPanel error={err} /> : null}
         <Field label="Full name" htmlFor="su-name"><Input id="su-name" autoComplete="name" required minLength={2} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDept ? 'e.g. Aarav Desai' : 'e.g. Meera Patel'} /></Field>
-        <Field label="Work email address" hint="For local testing, use any .example address — mail stays in the local inbox." htmlFor="su-email"><Input id="su-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={isDept ? 'name@vadodara.example' : 'founder@startup.example'} /></Field>
+        <Field label="Work email address" hint="Enter an email inbox you can access to receive your 6-digit code and link." htmlFor="su-email"><Input id="su-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={isDept ? 'name@vadodara.example' : 'founder@startup.example'} /></Field>
         <Field label="Password" hint="Minimum 10 characters with upper & lower case, a number and a symbol." htmlFor="su-password">
           <div className="relative">
             <Input id="su-password" type={show ? 'text' : 'password'} autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="pr-12" />
@@ -240,7 +240,7 @@ function SignUpForm({ path }: { path: 'startup' | 'department' }) {
           )}
         </Field>
         <Field label="Confirm password" htmlFor="su-confirm"><Input id="su-confirm" type={show ? 'text' : 'password'} autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
-        <ActionButton type="submit" busy={busy} className="w-full">Create account & send verification link</ActionButton>
+        <ActionButton type="submit" busy={busy} className="w-full">Create account &amp; send code</ActionButton>
         <p className="text-[13.5px] text-muted text-center pt-2 border-t border-rule">
           <Link to="/sign-up" className="link">← Choose the other path</Link> · <Link to="/sign-in" className="link">Sign in</Link>
         </p>
@@ -266,15 +266,76 @@ function verifyEmailOnce(token: string): Promise<{ verified: boolean; next: stri
   return req;
 }
 
+function OtpCodeInput({
+  id, value, onChange, disabled
+}: {
+  id: string; value: string; onChange: (v: string) => void; disabled?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  const digits = value.replace(/\D/g, '').slice(0, 6);
+  const activeIdx = Math.min(digits.length, 5);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="\d{6}"
+        maxLength={6}
+        disabled={disabled}
+        value={digits}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        aria-label="6-digit verification code"
+        className="absolute inset-0 w-full h-full opacity-0 cursor-text disabled:cursor-not-allowed z-10"
+      />
+      <div className="grid grid-cols-6 gap-2 sm:gap-2.5" aria-hidden="true">
+        {[0, 1, 2, 3, 4, 5].map((i) => {
+          const ch = digits[i] ?? '';
+          const isCurrent = focused && i === activeIdx && !disabled;
+          return (
+            <div
+              key={i}
+              className={[
+                'h-14 rounded-lg border bg-sheet grid place-items-center font-mono text-2xl font-semibold text-ink tabular-nums transition-all select-none',
+                isCurrent ? 'border-teal ring-2 ring-teal/20 shadow-sm' : ch ? 'border-ink/40' : 'border-rule',
+                disabled ? 'opacity-60 bg-paper' : ''
+              ].join(' ')}
+            >
+              {ch || (isCurrent ? <span className="h-6 w-0.5 bg-teal animate-pulse rounded-full" /> : <span className="h-1.5 w-1.5 rounded-full bg-rule" />)}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function VerifyEmailPage() {
   const [sp] = useSearchParams();
   const token = sp.get('token');
   const emailParam = sp.get('email') ?? '';
+  const pathParam = sp.get('path') === 'department' ? 'department' : 'startup';
   const [email, setEmail] = useState(emailParam);
+  const [otp, setOtp] = useState('');
   const [status, setStatus] = useState<'idle' | 'verifying' | 'done' | 'error'>(token ? 'verifying' : 'idle');
   const [message, setMessage] = useState<string>('');
+  const [resendMessage, setResendMessage] = useState<string>('');
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
+  const [otpError, setOtpError] = useState<unknown>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [cooldown, setCooldown] = useState<number>(sp.get('sent') ? 60 : 0);
+  const metaQ = useQuery<{ smtp?: string }>({ queryKey: ['meta'], queryFn: () => api('/api/v1/meta'), staleTime: 60_000 });
+  const localMail = metaQ.data?.smtp !== 'configured';
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setInterval(() => setCooldown((c) => (c > 1 ? c - 1 : 0)), 1000);
+    return () => window.clearInterval(t);
+  }, [cooldown]);
 
   useEffect(() => {
     if (!token) return;
@@ -287,46 +348,119 @@ export function VerifyEmailPage() {
     return () => { cancelled = true; };
   }, [token]);
 
-  async function resend(purpose: 'verify' | 'reset' = 'verify') {
-    setBusy(true); setError(null);
-    try { await api('/api/v1/auth/resend', { body: { email, purpose } }); setMessage('If that address has an account, a fresh single-use link is in the local mail catcher. It expires according to its purpose.'); }
-    catch (e) { setError(e); } finally { setBusy(false); }
+  async function verifyOtp() {
+    setVerifyBusy(true); setOtpError(null); setResendMessage('');
+    try {
+      const r = await api<{ verified: boolean; next: string }>('/api/v1/auth/verify-email-otp', { body: { email: email.trim(), otp } });
+      setOtp('');
+      setStatus('done');
+      setMessage(r.next);
+    } catch (e: any) {
+      setOtpError(e);
+      if (e?.code === 'OTP_EXPIRED' || e?.code === 'OTP_LOCKED') setOtp('');
+    } finally {
+      setVerifyBusy(false);
+    }
   }
 
+  async function resend() {
+    if (!email.trim() || cooldown > 0) return;
+    setResendBusy(true); setOtpError(null); setResendMessage('');
+    try {
+      const r = await api<{ message: string; resendCooldownSeconds?: number }>('/api/v1/auth/resend', { body: { email: email.trim(), purpose: 'verify' } });
+      setOtp('');
+      setCooldown(r.resendCooldownSeconds ?? 60);
+      setResendMessage(r.message || 'If that address still needs verification, a fresh 6-digit code and link are on their way.');
+    } catch (e: any) {
+      if (e?.code === 'RESEND_COOLDOWN') {
+        const retry = Number(e?.details?.retryAfterSeconds);
+        if (Number.isFinite(retry) && retry > 0) setCooldown(Math.ceil(retry));
+      }
+      setOtpError(e);
+    } finally {
+      setResendBusy(false);
+    }
+  }
+
+  const nextHint = message.includes('startup') || (!message && pathParam === 'startup') ? 'startup' : 'department';
+
   return (
-    <AuthShell kicker="Email verification" title={status === 'done' ? 'Email confirmed' : 'Check your inbox'} asideTitle="Single-use, time-limited links" aside={<><p>Verification links work once and expire after 24 hours. Reset links expire after one hour. Reused or expired links are refused with a clear state.</p><p>In development, open the JSON file in <span className="font-mono">.data/mail</span> (or Mailpit if configured) to copy the link. No link or token is returned by the API or shown here.</p></>}>
+    <AuthShell
+      step={status === 'done' ? { steps: ['Verify email', 'Organisation details', 'Review'], current: 2 } : { steps: ['Verify email', 'Organisation details', 'Review'], current: 1 }}
+      kicker="Email verification"
+      title={status === 'done' ? 'Email confirmed' : 'Verify your email'}
+      description={status === 'done' ? undefined : 'Enter the 6-digit code from your email — or click the verification link in the same message.'}
+      asideTitle="6-digit code or single-use link"
+      aside={
+        <>
+          <p>Every verification email includes both a 6-digit numeric code (valid for <strong>10 minutes</strong>, up to <strong>5 attempts</strong>) and a single-use link (valid for <strong>24 hours</strong>).</p>
+          <p>Completing either option immediately confirms your inbox and invalidates the other so nothing can be replayed.</p>
+          {localMail ? <p>In local development without SMTP, open the JSON file in <span className="font-mono">.data/mail</span> to view the code and link. Neither value is ever returned by the API.</p> : <p>Resending a code enforces a 60-second cooldown and cancels any earlier code or link.</p>}
+        </>
+      }
+    >
       {status === 'verifying' && <LoadingBlock label="Verifying your link" rows={2} />}
       {status === 'done' && (
         <div className="sheet p-5 space-y-4" role="status">
           <p className="flex items-center gap-2 font-medium text-teal"><MailCheck size={18} aria-hidden="true" />Your email address is confirmed.</p>
-          <p className="text-sm text-muted">Next, complete your {message.includes('startup') ? 'startup' : 'department'} onboarding request. Signing in before approval shows only your pending status.</p>
+          <p className="text-sm text-muted">Next, complete your {nextHint} onboarding request. Signing in before approval shows only your pending status.</p>
           <div className="flex flex-wrap gap-2">
-            <Link to={message || '/account'} className="btn-primary">Continue onboarding</Link>
+            <Link to={message || `/onboarding/${pathParam}`} className="btn-primary">Continue onboarding</Link>
             <Link to="/sign-in" className="btn-secondary">Sign in</Link>
           </div>
         </div>
       )}
-      {status === 'error' && (
-        <div className="space-y-4">
-          <Notice kind="bad" live>
-            {(error as any)?.message ?? 'This link is invalid, expired or already used.'}
-            {(error as any)?.code === 'TOKEN_USED' ? '. If you just opened this link or reloaded the page, your email may already be confirmed — try signing in below.' : ''}
-          </Notice>
-          <Field label="Email address" htmlFor="ve-email"><Input id="ve-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-          <ActionButton busy={busy} onClick={() => resend('verify')}>Send a new verification link</ActionButton>
-          <p className="text-sm text-muted">Already verified? <Link to="/sign-in" className="link">Sign in</Link>.</p>
-        </div>
-      )}
-      {status === 'idle' && (
-        <div className="space-y-4">
-          {sp.get('sent') ? <Notice kind="good" live>Account created. We wrote a verification link to the local mail catcher for {email || 'your address'}. It works once and expires in 24 hours.</Notice> : null}
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); resend('verify'); }}>
-            <Field label="Email address" hint="Enter the address you registered with to request a fresh link." htmlFor="ve-email"><Input id="ve-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-            {message && <Notice kind="info" live>{message}</Notice>}
-            {error ? <ErrorPanel error={error} /> : null}
-            <ActionButton type="submit" busy={busy}>Send a new verification link</ActionButton>
+      {(status === 'idle' || status === 'error') && (
+        <div className="space-y-5">
+          {status === 'error' && (
+            <Notice kind="bad" live>
+              {(error as any)?.message ?? 'This link is invalid, expired or already used.'}
+              {(error as any)?.code === 'TOKEN_USED' ? '. If you just opened this link or reloaded the page, your email may already be confirmed — try signing in below.' : ''}
+            </Notice>
+          )}
+          {status === 'idle' && sp.get('sent') ? (
+            <Notice kind="good" live>
+              Account created. We sent a 6-digit code and a single-use verification link to <strong>{email || 'your email'}</strong>.{localMail ? ' (In local dev without SMTP, open .data/mail.)' : ''}
+            </Notice>
+          ) : null}
+
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); verifyOtp(); }}>
+            <Field label="Email address" htmlFor="ve-email">
+              <Input id="ve-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            </Field>
+            <Field label="6-digit verification code" hint="Expires in 10 minutes · up to 5 attempts · paste or type all 6 digits." htmlFor="ve-otp">
+              <OtpCodeInput id="ve-otp" value={otp} onChange={(v) => { setOtp(v); if (otpError) setOtpError(null); }} disabled={verifyBusy} />
+            </Field>
+            {otpError ? (
+              (otpError as any)?.code === 'ALREADY_VERIFIED' ? (
+                <Notice kind="good" live>
+                  {(otpError as any).message} <Link to="/sign-in" className="link font-medium">Sign in →</Link>
+                </Notice>
+              ) : (
+                <ErrorPanel error={otpError} />
+              )
+            ) : null}
+            {resendMessage ? <Notice kind="info" live>{resendMessage}</Notice> : null}
+            <ActionButton type="submit" busy={verifyBusy} disabled={!email.trim() || otp.length !== 6} className="w-full">
+              Verify code
+            </ActionButton>
           </form>
-          <p className="text-sm text-muted">Did not receive it? Check the local mail catcher folder or spam folder, confirm the address is correct and wait a minute before requesting again.</p>
+
+          <div className="pt-4 border-t border-rule flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-[13px] text-muted">
+              Did not receive it? Check spam{localMail ? ' or .data/mail' : ''} or send a fresh code &amp; link.
+            </p>
+            <ActionButton
+              variant="secondary"
+              busy={resendBusy}
+              disabled={!email.trim() || cooldown > 0}
+              onClick={resend}
+              className="shrink-0"
+            >
+              {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code & link'}
+            </ActionButton>
+          </div>
+          <p className="text-sm text-muted text-center">Already verified? <Link to="/sign-in" className="link font-medium">Sign in</Link></p>
         </div>
       )}
     </AuthShell>
