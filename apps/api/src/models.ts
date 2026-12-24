@@ -491,6 +491,11 @@ export const PrivateFile = reg('PrivateFile', new Schema({
   retentionUntil: { type: Date, default: null }
 }, { timestamps: true }));
 
+export const FileBlob = reg('FileBlob', new Schema({
+  key: { type: String, required: true, unique: true },
+  data: { type: Buffer, required: true }
+}, { timestamps: true }));
+
 export const TemplateVersion = reg('TemplateVersion', new Schema({
   templateKey: { type: String, required: true, index: true },
   version: { type: Number, required: true },
@@ -573,6 +578,6 @@ export const models = {
   User, Session, Token, Organisation, Membership, VerificationRequest, Invitation, StartupProfile, ResearchList,
   Challenge, Round, ApplicationInvitation, Clarification, Bid, Assignment, Review, Selection,
   Pilot, PilotAgreement, Milestone, ReferenceVersion, ClaimVersion, Assessment, Validation, MilestoneDocument,
-  Obligation, SiteClearance, PaymentReview, ExpansionDecision, PrivateFile, TemplateVersion, AuditEvent,
+  Obligation, SiteClearance, PaymentReview, ExpansionDecision, PrivateFile, FileBlob, TemplateVersion, AuditEvent,
   Notification, Outbox, Idempotency, Setting, SavedCall
 };

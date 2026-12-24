@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import multer from 'multer';
 import { config, LIMITS } from './config.js';
-import { PrivateFile } from './models.js';
+import { FileBlob, PrivateFile } from './models.js';
 import { AppError, err } from './errors.js';
 
 export type FileKind = 'csv' | 'json' | 'pdf' | 'png' | 'jpeg';
@@ -79,9 +79,13 @@ export async function savePrivateFile(input: SaveFileInput) {
   if (input.buffer.length > KIND_LIMIT[input.kind]) throw err.tooLarge(`Maximum size for this file type is ${Math.round(KIND_LIMIT[input.kind] / 1024)} KB`);
   const sha256 = createHash('sha256').update(input.buffer).digest('hex');
   const key = randomBytes(24).toString('hex');
-  const dir = path.join(config.storageDir, 'files');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, key), input.buffer, { mode: 0o600 });
+  if (config.storageBackend === 'mongo') {
+    await FileBlob.updateOne({ key }, { $set: { key, data: input.buffer } }, { upsert: true });
+  } else {
+    const dir = path.join(config.storageDir, 'files');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, key), input.buffer, { mode: 0o600 });
+  }
   const doc = await PrivateFile.create({
     key,
     originalName,
@@ -100,9 +104,23 @@ export async function readPrivateFileBuffer(file: { key: string; scanStatus: str
   if (file.scanStatus === 'QUARANTINED') {
     throw new AppError(403, 'FILE_QUARANTINED', 'This file is quarantined because virus scanning is not configured');
   }
+  if (config.storageBackend === 'mongo') {
+    const blob = await FileBlob.findOne({ key: file.key }).lean();
+    if (blob?.data) return blobToBuffer(blob.data);
+  }
   const p = path.join(config.storageDir, 'files', file.key);
-  if (!fs.existsSync(p)) throw err.notFound('File content is not available');
-  return fs.readFileSync(p);
+  if (fs.existsSync(p)) return fs.readFileSync(p);
+  if (config.storageBackend !== 'mongo') {
+    const blob = await FileBlob.findOne({ key: file.key }).lean();
+    if (blob?.data) return blobToBuffer(blob.data);
+  }
+  throw err.notFound('File content is not available');
+}
+
+function blobToBuffer(data: any): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  if (typeof data?.length === 'function' && data.buffer) return Buffer.from(data.buffer.subarray(0, data.length()));
+  return Buffer.from(data?.buffer ?? data);
 }
 
 export function uploadMemory() {

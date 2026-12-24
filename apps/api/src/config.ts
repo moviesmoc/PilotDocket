@@ -17,12 +17,17 @@ export const config = {
   nodeEnv: env.NODE_ENV ?? 'development',
   isProduction: env.NODE_ENV === 'production',
   isTest: env.NODE_ENV === 'test',
+  isVercel: env.VERCEL === '1' || Boolean(env.VERCEL_ENV),
   port: Number(env.PORT) || 4000,
   host: env.HOST ?? (env.NODE_ENV === 'production' || env.NODE_ENV === 'staging' ? '0.0.0.0' : '127.0.0.1'),
-  trustProxy: bool(env.TRUST_PROXY, env.NODE_ENV === 'production' || env.NODE_ENV === 'staging'),
-  webOrigin: env.WEB_ORIGIN ?? 'http://127.0.0.1:5173',
-  appOrigin: env.APP_ORIGIN ?? env.WEB_ORIGIN ?? 'http://127.0.0.1:5173',
-  apiOrigin: env.API_ORIGIN ?? `http://127.0.0.1:${Number(env.PORT ?? 4000)}`,
+  trustProxy: bool(env.TRUST_PROXY, env.NODE_ENV === 'production' || env.NODE_ENV === 'staging' || Boolean(env.VERCEL)),
+  webOrigin: env.WEB_ORIGIN ?? (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : 'http://127.0.0.1:5173'),
+  appOrigin: env.APP_ORIGIN ?? env.WEB_ORIGIN ?? (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : 'http://127.0.0.1:5173'),
+  apiOrigin: env.API_ORIGIN ?? (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : `http://127.0.0.1:${Number(env.PORT ?? 4000)}`),
+  extraOrigins: [
+    env.VERCEL_URL ? `https://${env.VERCEL_URL}` : '',
+    env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : ''
+  ].filter(Boolean),
   mongoUri: env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017/pilotdocket?replicaSet=rs0',
   mongoDbName: env.MONGODB_DB_NAME ?? 'pilotdocket',
   localMongoFallback: bool(env.LOCAL_MONGO_FALLBACK, false) && env.NODE_ENV !== 'production',
@@ -36,8 +41,9 @@ export const config = {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
-  storageDir: abs(env.STORAGE_DIR ?? '.data/files'),
-  mailDir: abs(env.MAIL_DIR ?? '.data/mail'),
+  storageBackend: (env.STORAGE_BACKEND ?? (env.VERCEL ? 'mongo' : 'disk')).toLowerCase() === 'mongo' ? 'mongo' : 'disk',
+  storageDir: abs(env.STORAGE_DIR ?? (env.VERCEL ? '/tmp/pilotdocket-files' : '.data/files')),
+  mailDir: abs(env.MAIL_DIR ?? (env.VERCEL ? '/tmp/pilotdocket-mail' : '.data/mail')),
   uploadMaxMb: Number(env.UPLOAD_MAX_MB ?? 5),
   smtpHost: env.SMTP_HOST ?? '',
   smtpPort: Number(env.SMTP_PORT ?? 1025),

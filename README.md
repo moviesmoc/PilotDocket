@@ -12,7 +12,7 @@ PilotDocket is an evidence-based civic procurement prototype that lets city depa
 ## Documentation for Teammates & Judges
 
 - **[Teammate Walkthrough & Module Guide (PDF)](docs/PilotDocket_Teammate_Guide.pdf)** — Plain-English guide to every module, worked examples (`VAD-01`, `VAD-02`, `VAD-03`, `SUR-01`, `AHM-01`), architecture diagram, roles, and step-by-step live walkthrough.
-- **[Hosting Guide — MongoDB Atlas + Render + Vercel](docs/DEPLOYMENT.md)** — Connect this repo to MongoDB Atlas (M0 free tier), Render (`apps/api`), and Vercel (`apps/web`).
+- **[Hosting Guide — Vercel Only + MongoDB Atlas](docs/DEPLOYMENT.md)** — Single-project Vercel deployment (`apps/web` + `/api/index.js` serverless Express API) connected to MongoDB Atlas.
 - **[Demo Plan & Checkpoints](docs/DEMO.md)** — Demo checkpoints and recording plan.
 - **[Test Results](docs/TEST_RESULTS.md)** · **[PS12 Coverage](docs/PS12_COVERAGE.md)**
 
@@ -87,6 +87,8 @@ Open **http://127.0.0.1:5173**.
 
 ```text
 PilotDocket/
+├── api/
+│   └── index.js          # Vercel Serverless Function entrypoint wrapping apps/api/dist/serverless.js
 ├── apps/
 │   ├── web/              # React 18 + TypeScript + Vite + Tailwind + Recharts SPA
 │   │   └── public/
@@ -99,8 +101,7 @@ PilotDocket/
 ├── scripts/              # Brand SVG → PNG asset generator
 ├── docs/                 # Teammate PDF guide, DEPLOYMENT.md, DEMO.md, TEST_RESULTS.md, PS12_COVERAGE.md
 ├── docker-compose.yml    # Local MongoDB single-node replica set (rs0)
-├── render.yaml           # Render Blueprint for apps/api
-├── vercel.json           # Vercel config for apps/web + /api proxy rewrite
+├── vercel.json           # Single-project Vercel config (apps/web + /api/index serverless API)
 └── .env.example          # Environment variable template (no secrets)
 ```
 

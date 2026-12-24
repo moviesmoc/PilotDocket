@@ -1,125 +1,72 @@
-# Hosting Guide — MongoDB Atlas + Render + Vercel
+# Hosting Guide — Vercel Only + MongoDB Atlas (No Render)
 
-Why three services instead of putting everything on Vercel?
+PilotDocket deploys **everything (frontend SPA + Express API)** directly on **Vercel** using a single GitHub repository (`moviesmoc/PilotDocket`) connected to **MongoDB Atlas**.
 
-- **`apps/web`** (React + Vite SPA) deploys natively to **Vercel**.
-- **`apps/api`** (Express server with persistent connections, `multer` uploads, `pdfkit`, and background outbox worker) deploys cleanly to **Render** (free Web Service) — without rewriting it into serverless functions.
-- **MongoDB Atlas (M0 Free Tier)** provides a hosted **replica set**, so full multi-document ACID transactions turn on automatically (`transactionsSupported: true`).
-
-Vercel rewrites `/api/*` directly to your Render backend using `vercel.json`, so session cookies (`pd_at`, `pd_rt`, `pd_csrf`) stay **same-origin** with zero cross-site cookie issues.
+- **`apps/web`** builds to `apps/web/dist` and serves globally from Vercel's CDN.
+- **`api/index.js`** wraps the compiled Express API (`apps/api/dist/serverless.js`) as a Vercel Serverless Function at `/api/*` — same domain, so HttpOnly session & CSRF cookies work natively with zero CORS setup.
+- **MongoDB Atlas (`pilotdocket`)** stores all 37 collections **plus** uploaded files (`fileblobs` collection, auto-enabled on Vercel via `STORAGE_BACKEND=mongo`) so evidence CSVs and certificates persist across serverless cold starts.
 
 ---
 
-## Step 1 — Create MongoDB Atlas (M0 Free Tier)
+## Step 1 — MongoDB Atlas Setup
 
-1. Sign up at [https://www.mongodb.com/atlas](https://www.mongodb.com/atlas) and create a new **M0 Free** cluster (pick **AWS / Mumbai `ap-south-1`** for lowest latency in India).
-2. Under **Database Access**, click **Add New Database User**:
-   - Choose **Password** authentication.
-   - Save the username and generated password securely (avoid special URL characters like `@`, `:`, `/` or URL-encode them).
-   - Grant **Read and write to any database**.
-3. Under **Network Access**, click **Add IP Address** → **Allow Access from Anywhere** (`0.0.0.0/0`) for Render dynamic IPs *(for real production, restrict egress IPs)*.
-4. Click **Connect** → **Drivers (Node.js)** and copy the SRV URI:
+1. Ensure **Security → Network Access** has **`0.0.0.0/0`** (`Active`) so Vercel's dynamic serverless IPs can connect.
+2. Your `MONGODB_URI` must include the database name `/pilotdocket` right before `?retryWrites=true&w=majority`:
    ```text
    mongodb+srv://<DB_USER>:<DB_PASSWORD>@<CLUSTER>.mongodb.net/pilotdocket?retryWrites=true&w=majority
    ```
-   Make sure `/pilotdocket` is placed right before `?retryWrites=true&w=majority`.
+3. Atlas is a replica set, so full multi-document ACID transactions run automatically (`transactionsSupported: true`).
 
 > **Never commit `MONGODB_URI`, passwords, or `.env` to GitHub.**
 
 ---
 
-## Step 2 — Deploy the Backend API on Render
+## Step 2 — Deploy on Vercel (1 project, no Render!)
 
-This repository ships with [`render.yaml`](../render.yaml).
-
-1. Sign in at [https://render.com](https://render.com) with GitHub and connect **`moviesmoc/PilotDocket`**.
-2. Click **New → Blueprint** (select `moviesmoc/PilotDocket` so it picks up `render.yaml`), **or** **New → Web Service** with:
-   - **Runtime:** Node (Node 22+)
-   - **Build Command:** `npm install && npm run build -w @pilotdocket/api`
-   - **Start Command:** `npm run start -w @pilotdocket/api`
-   - **Health Check Path:** `/api/v1/health/ready`
-3. Set these **Environment Variables** in Render:
+1. Sign in at [https://vercel.com](https://vercel.com) with GitHub.
+2. Click **Add New → Project** → import **`moviesmoc/PilotDocket`**.
+3. Leave **Root Directory** blank and **Framework Preset** as **Vite** (`vercel.json` configures the build automatically):
+   - Install Command: `npm install`
+   - Build Command: `npm run build` *(builds both `@pilotdocket/api` serverless bundle and `@pilotdocket/web`)*
+   - Output Directory: `apps/web/dist`
+4. Open **Environment Variables** and add these keys (select **Production** & **Preview**):
 
    | Key | Value |
    | --- | --- |
-   | `NODE_ENV` | `staging` *(keeps demo clock & seed scripts allowed on an isolated hackathon demo DB; use `production` + `admin:bootstrap` for real non-demo use)* |
-   | `HOST` | `0.0.0.0` |
-   | `TRUST_PROXY` | `1` |
+   | `MONGODB_URI` | Your Atlas `mongodb+srv://...` connection string (with `/pilotdocket?retryWrites=true&w=majority`) |
+   | `MONGODB_DB_NAME` | `pilotdocket` |
+   | `JWT_SECRET` | Any strong random string (**32+ characters** — e.g. generated with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
+   | `NODE_ENV` | `staging` *(keeps demo clock & sample-data banner active; use `production` for non-demo production)* |
    | `COOKIE_SECURE` | `1` |
+   | `TRUST_PROXY` | `1` |
+   | `STORAGE_BACKEND` | `mongo` |
    | `LOCAL_MONGO_FALLBACK` | `0` |
    | `DEMO_MODE` | `1` |
    | `DEMO_CLOCK_ENABLED` | `1` |
-   | `ALLOW_DEMO_SEED` | `1` |
-   | `MONGODB_DB_NAME` | `pilotdocket` |
-   | `MONGODB_URI` | Your Atlas `mongodb+srv://...` connection string |
-   | `JWT_SECRET` | Random 32+ char secret (auto-generated by Blueprint) |
-   | `WEB_ORIGIN` | `https://YOUR-APP.vercel.app` *(update right after Step 3)* |
-   | `APP_ORIGIN` | `https://YOUR-APP.vercel.app` *(update right after Step 3)* |
-   | `API_ORIGIN` | `https://YOUR-API.onrender.com` |
 
-4. Deploy and copy your live Render URL (e.g. `https://pilotdocket-api.onrender.com`).
-5. Verify `https://YOUR-API.onrender.com/api/v1/health/ready` returns `{"status":"ready","database":"connected",...}`.
+5. Click **Deploy**!
+6. Once deployed, verify:
+   - `https://YOUR-APP.vercel.app/api/v1/health/ready` → `{"status":"ready","database":"connected",...}`
+   - `https://YOUR-APP.vercel.app` → opens the landing page with live challenges loaded from MongoDB Atlas!
+   - Sign in using any account from your local `docs/demo-credentials.txt`.
+
+*(Optional: if you use a custom domain, also set `WEB_ORIGIN` and `APP_ORIGIN` to `https://your-domain.com` — default `*.vercel.app` production and preview domains are handled automatically via `VERCEL_URL` and `VERCEL_PROJECT_PRODUCTION_URL`.)*
 
 ---
 
-## Step 3 — Deploy the Frontend on Vercel
+## Important Vercel Serverless Caveats
 
-1. **Before importing (or in a quick commit right after Render gives your URL):** open [`vercel.json`](../vercel.json) and replace:
-   ```text
-   https://REPLACE-WITH-YOUR-RENDER-API.onrender.com/api/:path*
-   ```
-   with your actual Render URL, e.g.:
-   ```text
-   https://pilotdocket-api.onrender.com/api/:path*
-   ```
-   Push that 1-line commit to `main` on GitHub.
-2. Sign in at [https://vercel.com](https://vercel.com) with GitHub → **Add New → Project** → import **`moviesmoc/PilotDocket`**.
-3. Vercel reads `vercel.json` automatically:
-   - **Framework Preset:** Vite
-   - **Install Command:** `npm install`
-   - **Build Command:** `npm run build -w @pilotdocket/web`
-   - **Output Directory:** `apps/web/dist`
-   - **Root Directory:** *(leave blank — repo root, because workspaces are shared)*
-4. Click **Deploy** and copy your live Vercel URL (e.g. `https://pilotdocket.vercel.app`).
-5. Go back to **Render → Environment** and update:
-   - `WEB_ORIGIN` = `https://pilotdocket.vercel.app` (no trailing slash!)
-   - `APP_ORIGIN` = `https://pilotdocket.vercel.app` (no trailing slash!)
-   Save (Render redeploys automatically).
+- **Uploaded files persist in MongoDB (`fileblobs`):** All seeded `VAD-01` CSVs and any live uploads up to 4.5 MB (Vercel's request body cap) persist in Atlas across cold starts.
+- **Email verification / password reset / invites:** Without `SMTP_HOST`, Vercel has no persistent local `.data/mail` inbox (writes go to ephemeral `/tmp`). For teammates signing up with brand-new emails on the live link, either add free SMTP credentials (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) in Vercel env vars, or share the pre-verified seeded accounts privately from your local `docs/demo-credentials.txt`.
+- **Background outbox worker:** Doesn't run continuously on serverless; in-app notifications are saved directly to MongoDB during each request so they work normally.
 
 ---
 
-## Step 4 — Seed Your Hosted Atlas Demo Database
+## Troubleshooting
 
-Run once from your own terminal against your Atlas URI (writes `docs/demo-credentials.txt` locally only — gitignored!):
-
-```powershell
-# PowerShell (Windows)
-$env:MONGODB_URI = "mongodb+srv://<DB_USER>:<DB_PASSWORD>@<CLUSTER>.mongodb.net/pilotdocket?retryWrites=true&w=majority"
-$env:MONGODB_DB_NAME = "pilotdocket"
-$env:NODE_ENV = "staging"
-$env:DEMO_MODE = "1"
-$env:DEMO_CLOCK_ENABLED = "1"
-$env:ALLOW_DEMO_SEED = "1"
-npm run seed:demo
-```
-
-Share individual test logins privately with your teammates from your local `docs/demo-credentials.txt` (never paste them into the public repo!).
-
----
-
-## Important Prototype Caveats on Free Hosting
-
-- **Cold starts (Render free tier):** After ~15 minutes idle, the API sleeps and takes ~30–50 seconds to wake on the first request. Open `/api/v1/health/ready` 1 minute before presenting to judges!
-- **Ephemeral file disk:** Render's free tier resets local disk (`.data/files` and `.data/mail`) on redeploy/restart. Uploaded CSVs/certificates created live won't survive a restart unless you attach a Render Persistent Disk or move storage to S3/R2. Seeded sample files work fine after seeding.
-- **Email verification links:** Without `SMTP_HOST` configured, verification/reset/invite links write to `.data/mail/*.json` on the API container (no real emails are sent). For live teammates signing up themselves, configure Mailpit/SMTP (e.g. Resend/Brevo SMTP free tier) in Render env vars (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) — or use the seeded accounts.
-
----
-
-## Quick Troubleshooting
-
-| Symptom | Cause / Fix |
+| Symptom | Fix |
 | --- | --- |
-| `403 CSRF_ORIGIN` or CORS error on login | `WEB_ORIGIN` / `APP_ORIGIN` on Render does not exactly match your `https://...vercel.app` URL (check for trailing `/` or preview URL). |
-| `503 not_ready` on `/health/ready` | Check Atlas **Network Access** includes `0.0.0.0/0` and verify username/password in `MONGODB_URI`. |
-| Blank page on `/challenges` refresh | Confirm `vercel.json` is at the repo root and deployed cleanly. |
-| API times out on startup | Confirm `HOST=0.0.0.0` is set in Render env vars. |
+| `503 SERVICE_UNAVAILABLE` on `/api/v1/health/ready` | Verify `MONGODB_URI` has `/pilotdocket?retryWrites=true&w=majority`, double-check the DB password, and confirm `0.0.0.0/0` is **Active** in Atlas **Network Access**. |
+| `403 CSRF_ORIGIN` | Set `WEB_ORIGIN` and `APP_ORIGIN` in Vercel env vars to your exact `https://YOUR-APP.vercel.app` URL (no trailing `/`) and redeploy. |
+| `401` after login | Confirm `COOKIE_SECURE=1` and you are opening `https://` (not `http://`). |
+| Windows local CLI TLS error when connecting to Atlas | Run Node 22/24 with `node --use-system-ca` (not needed on Vercel Linux). |

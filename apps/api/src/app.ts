@@ -33,7 +33,7 @@ export function createApp() {
     serializers: { req: (req: any) => ({ method: req.method, url: req.url?.split('?')[0] }) }
   }));
   app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
-  const allowedOrigins = new Set([config.webOrigin, config.appOrigin, config.apiOrigin].filter(Boolean));
+  const allowedOrigins = new Set([config.webOrigin, config.appOrigin, config.apiOrigin, ...config.extraOrigins].filter(Boolean));
   app.use(cors({ origin: (origin, cb) => (!origin || allowedOrigins.has(origin) ? cb(null, true) : cb(new AppError(403, 'CORS_ORIGIN', 'Origin not allowed'))), credentials: true }));
   app.use(express.json({ limit: '300kb' }));
   app.use(cookieParser());

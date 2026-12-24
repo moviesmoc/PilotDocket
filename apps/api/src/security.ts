@@ -145,7 +145,7 @@ export function csrfMiddleware(req: Request, res: Response, next: NextFunction):
     next();
     return;
   }
-  const allowed = new Set([config.webOrigin, config.appOrigin, config.apiOrigin].filter(Boolean));
+  const allowed = new Set([config.webOrigin, config.appOrigin, config.apiOrigin, ...config.extraOrigins].filter(Boolean));
   const origin = req.headers.origin;
   if (origin && !allowed.has(origin)) {
     next(new AppError(403, 'CSRF_ORIGIN', 'Request origin is not allowed'));
