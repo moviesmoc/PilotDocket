@@ -7,7 +7,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "apps/api/dist/**"
+      "includeFiles": "{apps/api/dist/**,node_modules/@expo-google-fonts/ibm-plex-sans/*.ttf}"
     }
   },
   "rewrites": [

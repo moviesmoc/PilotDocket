@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsup src/server.ts src/serverless.ts --format esm --out-dir dist --external mongodb-memory-server --sourcemap --clean",
+    "build": "tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --no-file-parallelism",
     "test:unit": "vitest run src/unit.test.ts",
