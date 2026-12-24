@@ -86,17 +86,25 @@ export function SignInPage() {
       asideTitle="Every role sees only what belongs to it."
       aside={
         <>
-          <p>Department officers manage drafts, eligibility simulations and site clearances. Startups track invitations, applications and evidence submissions.</p>
+          <p>Department officers manage challenge drafts, eligibility simulations and site clearances. Startups track invitations, applications and evidence submissions.</p>
           <p>Assigned experts review anonymised bids after conflict checks. Validators sign outcomes and finance reviews earned milestones separately.</p>
-          <div className="sheet p-4 mt-4 text-[13px] space-y-1.5">
-            <p className="font-semibold text-ink">Sample demo accounts available locally</p>
-            <p className="text-muted">Officer: <span className="font-mono text-[12px] text-ink">officer@vadodara.example</span></p>
-            <p className="text-muted">Startup: <span className="font-mono text-[12px] text-ink">looproute@startups.example</span></p>
-            <p className="text-muted">Expert: <span className="font-mono text-[12px] text-ink">expert@reviewers.example</span></p>
-            <p className="text-muted">Validator: <span className="font-mono text-[12px] text-ink">validator@validators.example</span></p>
-            <p className="text-muted">Finance: <span className="font-mono text-[12px] text-ink">finance@reviewers.example</span></p>
-            <p className="text-muted">Admin: <span className="font-mono text-[12px] text-ink">admin@pilotdocket.example</span></p>
-            <p className="text-[12px] text-muted pt-1 border-t border-rule">Each account uses a unique randomly generated local password.</p>
+          <div className="sheet p-4 mt-4 grid grid-cols-2 gap-3 text-[12.5px]">
+            <div>
+              <p className="font-semibold text-ink">Department officer</p>
+              <p className="text-muted mt-0.5 leading-snug">Challenges, invitations &amp; clearances</p>
+            </div>
+            <div>
+              <p className="font-semibold text-ink">Startup team</p>
+              <p className="text-muted mt-0.5 leading-snug">Bids, pilot milestones &amp; evidence</p>
+            </div>
+            <div className="pt-2.5 border-t border-rule">
+              <p className="font-semibold text-ink">Expert &amp; validator</p>
+              <p className="text-muted mt-0.5 leading-snug">Blind scoring &amp; outcome sign-off</p>
+            </div>
+            <div className="pt-2.5 border-t border-rule">
+              <p className="font-semibold text-ink">Finance &amp; admin</p>
+              <p className="text-muted mt-0.5 leading-snug">Milestone review &amp; verification</p>
+            </div>
           </div>
         </>
       }
@@ -104,9 +112,9 @@ export function SignInPage() {
       <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { const m = await login(email, password); nav(landing(m), { replace: true }); } catch (e2) { setErr(e2); } finally { setBusy(false); } }}>
         {err ? <ErrorPanel error={err} /> : null}
         {err instanceof ApiError && (err.code === 'EMAIL_NOT_VERIFIED' || err.code === 'ACCOUNT_UNAVAILABLE') && (
-          <Notice kind="warn">You can request a new verification link from <Link to="/verify-email" className="link">Verify email</Link> or check your request at <Link to="/verification-status" className="link">Verification status</Link>.</Notice>
+          <Notice kind="warn">Verify your email with your 6-digit code or request a new one at <Link to="/verify-email" className="link">Verify email</Link>, or check <Link to="/verification-status" className="link">Verification status</Link>.</Notice>
         )}
-        <Field label="Email address" htmlFor="si-email"><Input id="si-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@organisation.example" /></Field>
+        <Field label="Email address" htmlFor="si-email"><Input id="si-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@organisation.org" /></Field>
         <Field label="Password" htmlFor="si-password">
           <div className="relative">
             <Input id="si-password" type={show ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="pr-12" />
