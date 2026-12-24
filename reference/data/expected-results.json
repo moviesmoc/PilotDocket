@@ -1,0 +1,125 @@
+{
+  "fixture": "VAD-01",
+  "notice": "Test expectations. Never inject scores, eligibility or decisions into the web application.",
+  "search": {
+    "tags": [
+      "routing",
+      "gps",
+      "dispatch"
+    ],
+    "S2": 67
+  },
+  "eligibleAt50LakhAnd3Years": {
+    "bothActive": [
+      "S2",
+      "S4"
+    ],
+    "turnoverWaived": [
+      "S2",
+      "S4",
+      "S6"
+    ],
+    "yearsWaived": [
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "bothWaived": [
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6"
+    ]
+  },
+  "demoBids": [
+    {
+      "alias": "Bid A",
+      "id": "S1",
+      "source": "open",
+      "marks": [
+        90,
+        80,
+        70
+      ],
+      "score": 83.0
+    },
+    {
+      "alias": "Bid B",
+      "id": "S2",
+      "source": "invited",
+      "marks": [
+        80,
+        75,
+        90
+      ],
+      "score": 80.5
+    }
+  ],
+  "weights": [
+    50,
+    30,
+    20
+  ],
+  "claims": [
+    {
+      "file": "claim-88.csv",
+      "dataRows": 94,
+      "repeats": 6,
+      "accepted": 88,
+      "passes": false
+    },
+    {
+      "file": "claim-89.csv",
+      "dataRows": 95,
+      "repeats": 6,
+      "accepted": 89,
+      "passes": false
+    },
+    {
+      "file": "claim-90.csv",
+      "dataRows": 96,
+      "repeats": 6,
+      "accepted": 90,
+      "passes": true
+    }
+  ],
+  "newMatches88to90": [
+    "P089",
+    "P090"
+  ],
+  "amountPaise": 5000000,
+  "blockedDayIntervals": [
+    [
+      0,
+      8
+    ],
+    [
+      5,
+      12
+    ]
+  ],
+  "blockedDays": 12,
+  "availableDays": 18,
+  "afterIndependentValidation": [
+    {
+      "certificateReceived": false,
+      "clearedSites": 2,
+      "paymentReviewCount": 0,
+      "expansionReady": false
+    },
+    {
+      "certificateReceived": true,
+      "clearedSites": 2,
+      "paymentReviewCount": 1,
+      "expansionReady": false
+    },
+    {
+      "certificateReceived": true,
+      "clearedSites": 5,
+      "paymentReviewCount": 1,
+      "expansionReady": true
+    }
+  ]
+}

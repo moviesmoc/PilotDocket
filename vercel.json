@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm install",
+  "buildCommand": "npm run build -w @pilotdocket/web",
+  "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://REPLACE-WITH-YOUR-RENDER-API.onrender.com/api/:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|demo-files/|brand/|favicon).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

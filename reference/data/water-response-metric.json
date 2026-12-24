@@ -1,0 +1,12 @@
+{
+  "id": "WAT-02",
+  "title": "Reduce the median response time to a water leak",
+  "mode": "REVIEWED_METRIC",
+  "unit": "hours",
+  "baseline": 18,
+  "target": 12,
+  "operator": "<=",
+  "observed": 11.5,
+  "source": "Synthetic incident log summary",
+  "reviewStatus": "AWAITING_INDEPENDENT_CONFIRMATION"
+}

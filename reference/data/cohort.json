@@ -1,0 +1,108 @@
+[
+  {
+    "id": "S1",
+    "name": "LoopRoute",
+    "turnoverLakh": 18,
+    "years": 2,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "routing",
+      "gps",
+      "dispatch"
+    ]
+  },
+  {
+    "id": "S2",
+    "name": "WardPath",
+    "turnoverLakh": 72,
+    "years": 5,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "routing",
+      "gps"
+    ]
+  },
+  {
+    "id": "S3",
+    "name": "CivicLoop",
+    "turnoverLakh": 55,
+    "years": 2,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "routing",
+      "dispatch"
+    ]
+  },
+  {
+    "id": "S4",
+    "name": "CleanArc",
+    "turnoverLakh": 95,
+    "years": 4,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "gps",
+      "dispatch"
+    ]
+  },
+  {
+    "id": "S5",
+    "name": "StreetLeaf",
+    "turnoverLakh": 12,
+    "years": 1,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "dispatch"
+    ]
+  },
+  {
+    "id": "S6",
+    "name": "RouteWorks",
+    "turnoverLakh": 22,
+    "years": 3,
+    "identityReviewed": true,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "routing",
+      "gps"
+    ]
+  },
+  {
+    "id": "S7",
+    "name": "UrbanTrace",
+    "turnoverLakh": 83,
+    "years": 6,
+    "identityReviewed": true,
+    "fieldReady": false,
+    "consented": true,
+    "tags": [
+      "routing",
+      "gps",
+      "dispatch"
+    ]
+  },
+  {
+    "id": "S8",
+    "name": "WardFleet",
+    "turnoverLakh": 66,
+    "years": 4,
+    "identityReviewed": false,
+    "fieldReady": true,
+    "consented": true,
+    "tags": [
+      "routing",
+      "gps",
+      "dispatch"
+    ]
+  }
+]

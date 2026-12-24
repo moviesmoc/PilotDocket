@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: pilotdocket-api
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build -w @pilotdocket/api
+    startCommand: npm run start -w @pilotdocket/api
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: staging
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: LOCAL_MONGO_FALLBACK
+        value: "0"
+      - key: DEMO_MODE
+        value: "1"
+      - key: DEMO_CLOCK_ENABLED
+        value: "1"
+      - key: ALLOW_DEMO_SEED
+        value: "1"
+      - key: MONGODB_DB_NAME
+        value: pilotdocket
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: APP_ORIGIN
+        sync: false
+      - key: API_ORIGIN
+        sync: false

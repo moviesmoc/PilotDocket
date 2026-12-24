@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="PilotDocket monochrome mark">
+  <g fill="none" stroke="#152E35" stroke-width="2.4" stroke-linejoin="round">
+    <path d="M5 6.5h14.5l4 4V26H5z"/>
+    <path d="M9.5 4.5h13l4 4" opacity="0.5"/>
+    <path d="M9 21.5h4.5V17h4.5v-4.5" stroke-linecap="square"/>
+  </g>
+  <rect x="17" y="11.5" width="3" height="3" fill="#152E35"/>
+</svg>

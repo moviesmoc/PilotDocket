@@ -1,0 +1,15 @@
+{
+  "title": "Improve on-time waste collection in Vadodara",
+  "outcome": "Test route planning against 100 scheduled pickups in a controlled trial.",
+  "tags": [
+    "routing",
+    "gps",
+    "dispatch"
+  ],
+  "budgetINR": 50000,
+  "target": 90,
+  "minTurnoverLakh": 0,
+  "minYears": 0,
+  "closeAt": "2027-01-14T17:00:00+05:30",
+  "notice": "Editable sample brief. Missing wizard fields must be completed before publication. Amounts are in rupees."
+}

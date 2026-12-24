@@ -1,0 +1,5 @@
+{
+  "observed": 11.5,
+  "sampleSize": 24,
+  "note": "Synthetic median response time from the reviewed water-leak log, computed on server time. Example only."
+}
