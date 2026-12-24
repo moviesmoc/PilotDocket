@@ -49,6 +49,8 @@ function AuthedArea() {
         <div className="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <Link to="/" className="font-serif text-xl text-ink">PilotDocket</Link>
           <nav aria-label="Account" className="flex flex-wrap gap-3 text-sm">
+            {me.user.platformAdmin && <Link to="/admin/verifications" className="link">Admin</Link>}
+            <Link to="/templates" className="link">Templates</Link>
             <Link to="/verification-status" className="link">Verification status</Link>
             <Link to="/challenges" className="link">Public calls</Link>
             <Link to="/account" className="link">Account</Link>
@@ -72,6 +74,7 @@ function AdminGate() {
     ['/admin/organisations', 'Organisations'],
     ['/admin/people', 'People'],
     ['/admin/invitations', 'Invitations'],
+    ['/templates', 'Templates'],
     ['/admin/audit', 'Audit log']
   ];
   return (
@@ -143,11 +146,13 @@ export default function App() {
         <Route path="/onboarding/department" element={<OnboardingDepartmentPage />} />
         <Route path="/onboarding/startup" element={<OnboardingStartupPage />} />
 
-        {/* Account area works with or without an active workspace */}
+        {/* Account area & templates work with or without an active workspace */}
         <Route element={<AuthedArea />}>
           <Route path="/account" element={<AccountPage />} />
           <Route path="/account/security" element={<AccountSecurityPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/templates" element={<TemplatesPage />} />
+          <Route path="/templates/:id" element={<TemplateDetailPage />} />
         </Route>
 
         {/* Admin */}
@@ -163,8 +168,6 @@ export default function App() {
 
         {/* Workspace routes */}
         <Route element={<WorkspaceLayout />}>
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/templates/:id" element={<TemplateDetailPage />} />
 
           <Route element={<RoleGate roles={['OFFICER']} />}>
             <Route path="/gov" element={<GovDashboardPage />} />

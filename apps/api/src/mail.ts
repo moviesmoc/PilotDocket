@@ -14,14 +14,21 @@ export interface MailMessage {
 export async function sendMail(message: MailMessage): Promise<void> {
   if (config.smtpHost) {
     const nodemailer = await import('nodemailer');
-    const transport = nodemailer.createTransport({ host: config.smtpHost, port: config.smtpPort, secure: false, ignoreTLS: true });
+    const useAuth = Boolean(config.smtpUser && config.smtpPass);
+    const secure = config.smtpPort === 465;
+    const transport = nodemailer.createTransport({
+      host: config.smtpHost,
+      port: config.smtpPort,
+      secure,
+      ...(useAuth ? { auth: { user: config.smtpUser, pass: config.smtpPass } } : { ignoreTLS: true })
+    });
     await transport.sendMail({
       from: config.smtpFrom,
       to: message.to,
       subject: message.subject,
       text: message.link ? `${message.text}\n\n${message.link}` : message.text
     });
-    logger.info({ event: 'mail_sent_smtp' }, 'Mail sent through configured SMTP');
+    logger.info({ event: 'mail_sent_smtp', host: config.smtpHost, authenticated: useAuth }, 'Mail sent through configured SMTP');
     return;
   }
   fs.mkdirSync(config.mailDir, { recursive: true });

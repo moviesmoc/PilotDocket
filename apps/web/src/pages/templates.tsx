@@ -33,9 +33,9 @@ export function TemplatesPage() {
 }
 
 export function TemplateDetailPage() {
-  const { key } = useParams();
+  const { id: key } = useParams();
   const { me } = useAuth();
-  const q = useQuery<{ template: any }>({ queryKey: ['template', key], queryFn: () => api(`/api/v1/templates/${key}`) });
+  const q = useQuery<{ template: any }>({ queryKey: ['template', key], queryFn: () => api(`/api/v1/templates/${key}`), enabled: Boolean(key) });
   const isOfficer = me?.activeWorkspace?.role === 'OFFICER';
   const rounds = useQuery<{ challenges: any[] }>({ queryKey: ['gov', 'challenges'], queryFn: () => api('/api/v1/gov/challenges'), enabled: isOfficer });
   const [title, setTitle] = useState(''); const [body, setBody] = useState(''); const [note, setNote] = useState('');
@@ -46,7 +46,7 @@ export function TemplateDetailPage() {
   if (q.isLoading) return <LoadingBlock rows={5} />;
   if (q.isError) return <ErrorPanel error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data!.template;
-  const roundOptions = (rounds.data?.challenges ?? []).flatMap((c) => [c.draftRound, c.publishedRound].filter(Boolean).map((r: any) => ({ id: r.id, label: `${r.code} v${r.version} · ${r.title} (${humanise(r.status)})` })));
+  const roundOptions = (rounds.data?.challenges ?? []).flatMap((c) => [c.draftRound, c.publishedRound].filter(Boolean).map((r: any) => ({ id: String(r.id ?? r._id), label: `${r.code} v${r.version} · ${r.title} (${humanise(r.status)})` })));
   const saveVersion = async () => {
     setBusy(true); setErr(null); setFlash(null);
     try {
