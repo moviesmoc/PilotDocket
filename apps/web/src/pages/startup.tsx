@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ExternalLink, FileText, Upload } from 'lucide-react';
@@ -325,6 +325,8 @@ export function StartupApplyPage() {
   const [decl, setDecl] = useState({ authorised: false, truthful: false, conflictFree: false });
   const [bidId, setBidId] = useState<string | null>(null);
   const [lockVersion, setLockVersion] = useState<number>(0);
+  const lockVersionRef = useRef<number>(0);
+  const syncLockVersion = (v: number) => { lockVersionRef.current = v; setLockVersion(v); };
   const [status, setStatus] = useState<string>('DRAFT');
   const [evidence, setEvidence] = useState<string[]>([]);
   const [identity, setIdentity] = useState<string[]>([]);
@@ -336,7 +338,7 @@ export function StartupApplyPage() {
     if (!q.data || hydrated) return;
     const app = q.data.application;
     if (app) {
-      setBidId(app.id); setLockVersion(app.lockVersion ?? 0); setStatus(app.status); setTech(app.technical ?? {});
+      setBidId(app.id); syncLockVersion(app.lockVersion ?? 0); setStatus(app.status); setTech(app.technical ?? {});
       setDecl({ authorised: Boolean(app.declarations?.authorised), truthful: Boolean(app.declarations?.truthful), conflictFree: Boolean(app.declarations?.conflictFree) });
       setEvidence(app.evidenceFileIds ?? []); setIdentity(app.identityFileIds ?? []);
     }
@@ -356,9 +358,9 @@ export function StartupApplyPage() {
   const missingTech = TECH_FIELDS.filter((tf) => (tech[tf.key] ?? '').trim().length < tf.min);
   const roundIdVal = r.id;
   const ensureDraft = async (): Promise<any> => {
-    if (bidId) return { id: bidId, lockVersion, status };
+    if (bidId) return { id: bidId, lockVersion: lockVersionRef.current, status };
     const r1 = await api(`/api/v1/startup/challenges/${roundIdVal}/apply`, { method: 'PUT', body: { technical: cleanTech() } });
-    setBidId(r1.application.id); setLockVersion(r1.application.lockVersion); setStatus(r1.application.status);
+    setBidId(r1.application.id); syncLockVersion(r1.application.lockVersion ?? 0); setStatus(r1.application.status);
     return r1.application;
   };
   const cleanTech = () => Object.fromEntries(Object.entries(tech).filter(([, v]) => String(v ?? '').trim() !== '').map(([k, v]) => [k, String(v).trim()]));
@@ -366,9 +368,9 @@ export function StartupApplyPage() {
     setErr(null); setMsg(null);
     const body: any = { technical: cleanTech(), evidenceFileIds: evidence, identityFileIds: identity };
     if (allDecl) body.declarations = decl;
-    if (bidId) body.expectedVersion = lockVersion;
+    if (bidId) body.expectedVersion = lockVersionRef.current;
     const res = await api(`/api/v1/startup/challenges/${roundIdVal}/apply`, { method: 'PUT', body });
-    setBidId(res.application.id); setLockVersion(res.application.lockVersion); setStatus(res.application.status);
+    setBidId(res.application.id); syncLockVersion(res.application.lockVersion ?? 0); setStatus(res.application.status);
     if (announce) setMsg('Draft saved on the server. A draft is not counted until you submit it.');
     return res.application;
   };
@@ -378,7 +380,7 @@ export function StartupApplyPage() {
       const draft = await saveDraft(false);
       const res = await api(`/api/v1/bids/${draft.id}/submit`, { body: { expectedVersion: draft.lockVersion }, idempotency: true });
       setReceipt({ receiptNumber: res.receipt?.receiptNumber ?? res.bid?.receiptNumber, submittedAt: res.receipt?.submittedAt ?? res.bid?.submittedAt, version: res.bid?.version });
-      setStatus('SUBMITTED'); setReviewing(false); setLockVersion(res.bid?.lockVersion ?? draft.lockVersion + 1);
+      setStatus('SUBMITTED'); setReviewing(false); syncLockVersion(res.bid?.lockVersion ?? draft.lockVersion + 1);
       await q.refetch(); qc.invalidateQueries({ queryKey: ['startup'] });
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
@@ -481,7 +483,7 @@ export function StartupApplyPage() {
                 {!allDecl && <Notice kind="warn">All three declarations are required before submission.</Notice>}
                 <div className="flex flex-wrap gap-2 mt-3">
                   <ActionButton variant="secondary" busy={busy} onClick={async () => { setBusy(true); try { await saveDraft(true); } catch (e) { setErr(e); } finally { setBusy(false); } }}>Save draft</ActionButton>
-                  <ActionButton busy={busy} disabled={!d.canSubmit} onClick={() => { setErr(null); setReviewing(true); if (allDecl) saveDraft(false).catch(() => undefined); }}>Review and submit…</ActionButton>
+                  <ActionButton busy={busy} disabled={!d.canSubmit} onClick={() => { setErr(null); setReviewing(true); }}>Review and submit…</ActionButton>
                 </div>
                 {!d.canSubmit && <p className="hint">Submission is disabled until you meet every eligibility condition. {d.eligibility?.missingEvidence ?? ''}</p>}
                 {app && ['DRAFT', 'WITHDRAWN'].includes(app.status) && <p className="hint">Existing {humanise(app.status).toLowerCase()} on record (alias {app.alias}, lock version {lockVersion}). Submitting now reuses the same bid record.</p>}
