@@ -11,6 +11,7 @@ apps/web/dist/
 apps/api/dist/
 *.tsbuildinfo
 docs/demo-credentials.txt
+docs/video/
 demo-credentials.txt
 .freebuff/
 START_HERE.txt
