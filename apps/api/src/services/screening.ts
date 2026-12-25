@@ -203,6 +203,8 @@ export async function startupOverview(orgId: string, userId: string) {
   for (const r of openRounds as any[]) {
     if (now.getTime() >= new Date(r.closeAt).getTime()) continue;
     const ch = await Challenge.findById(r.challengeId).lean();
+    // Only show the challenge's currently published round; older superseded revisions stay in history only.
+    if (!ch || String(ch.publishedRoundId ?? '') !== String(r._id)) continue;
     const org = await Organisation.findById(r.organisationId).lean();
     const inv = invitations.find((i: any) => String(i.roundId) === String(r._id));
     const tags = new Set((profile?.tags ?? []).map((t: string) => t.toLowerCase()));
@@ -218,7 +220,7 @@ export async function startupOverview(orgId: string, userId: string) {
       if ((pol.minYears ?? 0) > 0 && (profile.yearsOperating ?? -1) < pol.minYears) eligibilityReasons.push('Below minimum operating years');
     }
     relevantCalls.push({
-      roundId: String(r._id), slug: ch?.slug ?? '', code: r.code, title: r.title, organisationName: org?.name ?? '',
+      roundId: String(r._id), slug: ch?.slug ?? '', code: r.code, version: r.version ?? 1, title: r.title, organisationName: org?.name ?? '',
       closeAt: r.closeAt, targetPercent: r.targetPercent, budgetPaise: r.budgetPaise, matchedTags: overlap,
       invited: Boolean(inv), eligibilityReasons, eligible: eligibilityReasons.length === 0,
       alreadyApplied: bids.some((b: any) => String(b.roundId) === String(r._id) && b.status !== 'DRAFT')
