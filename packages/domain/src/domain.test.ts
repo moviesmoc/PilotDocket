@@ -17,7 +17,9 @@ import {
   parseTimestamp,
   assertTransition,
   PAYMENT_TRANSITIONS,
-  stressTestContract
+  stressTestContract,
+  detectEvidenceAnomalies,
+  cosineSimilarity
 } from './index';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -246,5 +248,65 @@ describe('tender stress test', () => {
     const r = stressTestContract({ targetPercent: 90, minAreaCoveragePercent: 0, areas: blocked });
     expect(r.impossibleUnderAccess).toBe(true);
     expect(r.maxAchievableWithAccess).toBe(80);
+  });
+});
+
+describe('evidence anomaly detector and vector math', () => {
+  const base = Date.parse('2027-01-25T09:00:00+05:30');
+  it('flags synthetic uniform spacing and duplicate concentration', () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `P${String(i + 1).padStart(3, '0')}`);
+    const dueById = new Map(ids.map((id) => [id, base + 3600_000]));
+    const completedById = new Map(ids.map((id, i) => [id, base + i * 60_000]));
+    const r = detectEvidenceAnomalies({
+      scheduleIds: ids,
+      dueById,
+      completedById,
+      claimResult: {
+        rows: 18,
+        duplicateCount: 6,
+        matched: ids,
+        flags: ids.slice(0, 6).map((id, i) => ({ line: i + 13, id, reason: 'repeat' as const }))
+      }
+    });
+    expect(r.advisory).toBe(true);
+    expect(r.flags.some((f) => f.code === 'SYNTHETIC_UNIFORMITY')).toBe(true);
+    expect(r.flags.some((f) => f.code === 'DUPLICATE_CONCENTRATION')).toBe(true);
+    expect(r.score).toBeGreaterThanOrEqual(45);
+  });
+
+  it('flags burst logging and SLA cutoff clustering', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `P${String(i + 1).padStart(3, '0')}`);
+    const dueMs = base + 3600_000;
+    const dueById = new Map(ids.map((id) => [id, dueMs]));
+    // 9 completions crammed inside the same minute right before due_at.
+    const completedById = new Map(ids.map((id, i) => [id, i < 9 ? dueMs - 120_000 : dueMs - 1800_000]));
+    const r = detectEvidenceAnomalies({
+      scheduleIds: ids,
+      dueById,
+      completedById,
+      claimResult: { rows: 10, duplicateCount: 0, matched: ids, flags: [] }
+    });
+    expect(r.flags.some((f) => f.code === 'BURST_LOGGING')).toBe(true);
+    expect(r.flags.some((f) => f.code === 'SLA_CUTOFF_CLUSTER')).toBe(true);
+    expect(r.severity).toBe('HIGH');
+  });
+
+  it('returns low risk for spread-out natural timestamps and computes cosine similarity', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `P${String(i + 1).padStart(3, '0')}`);
+    const dueMs = base + 7200_000;
+    const dueById = new Map(ids.map((id) => [id, dueMs]));
+    const offsets = [2, 9, 13, 27, 31, 49, 58, 63, 79, 97];
+    const completedById = new Map(ids.map((id, i) => [id, base + offsets[i]! * 60_000]));
+    const r = detectEvidenceAnomalies({
+      scheduleIds: ids,
+      dueById,
+      completedById,
+      claimResult: { rows: 10, duplicateCount: 0, matched: ids, flags: [] }
+    });
+    expect(r.severity).toBe('LOW');
+    expect(r.score).toBeLessThan(25);
+    expect(cosineSimilarity([1, 0, 0], [1, 0, 0])).toBeCloseTo(1, 5);
+    expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0, 5);
+    expect(cosineSimilarity([], [1, 2])).toBe(0);
   });
 });

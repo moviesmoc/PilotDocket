@@ -11,7 +11,7 @@ import { idempotency } from '../idempotency.js';
 import { savePrivateFile, uploadMemory } from '../storage.js';
 import { startupEligibilityBreakdown, searchProfiles, requireVisibleProfile, computeImpact, loadProfiles } from '../services/discovery.js';
 import {
-  applyRoundPatch, closeRoundManually, createChallengeDraft, draftAssist, ensureRoundClosed, govDashboard, inviteOrAttach,
+  applyRoundPatch, closeRoundManually, createChallengeDraft, draftAssistEnhanced, ensureRoundClosed, govDashboard, inviteOrAttach,
   listGovChallenges, publishRound, roundFieldsSchema, roundImpact, roundToApi, uniqueSlug, validateRoundForPublish
 } from '../services/challenges.js';
 
@@ -321,7 +321,7 @@ govRouter.post('/challenges/:id/revise', asyncHandler(async (req, res) => {
 govRouter.post('/challenges/:id/draft-assist', asyncHandler(async (req, res) => {
   workspaceOf(req);
   const body = parseBody(z.object({ text: z.string().trim().min(5).max(4000) }), req.body);
-  res.json(draftAssist(body.text));
+  res.json(await draftAssistEnhanced(body.text));
 }));
 
 govRouter.get('/challenges/:id/impact', asyncHandler(async (req, res) => {
@@ -519,7 +519,8 @@ govRouter.get('/rounds/:id/eligibility', asyncHandler(async (req, res) => {
 govRouter.get('/startups', asyncHandler(async (req, res) => {
   const auth = workspaceOf(req);
   const q = z.object({
-    tags: z.string().max(200).optional().default(''), sector: z.string().max(80).optional(),
+    tags: z.string().max(200).optional().default(''), q: z.string().max(240).optional().default(''),
+    sector: z.string().max(80).optional(),
     region: z.string().max(80).optional(), fieldReady: z.enum(['yes', 'no']).optional(),
     minTurnoverLakh: z.coerce.number().int().min(0).optional(), minYears: z.coerce.number().int().min(0).optional(),
     roundId: z.string().optional()

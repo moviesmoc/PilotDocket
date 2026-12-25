@@ -103,6 +103,12 @@ startupRouter.patch('/profile', asyncHandler(async (req, res) => {
     const admins = await User.find({ platformAdmin: true, status: 'ACTIVE' }).lean();
     for (const a of admins) await notify({ recipientUserId: String(a._id), eventKey: `material-change:${String(auth.organisation._id)}:v${newVersion}`, type: 'VERIFICATION_SUBMITTED', title: 'Startup identity change needs review', body: `${profile.name} changed material identity details and needs renewed review.`, link: '/admin/verifications', scopeRole: 'PLATFORM_ADMIN' });
   }
+  if (body.tags !== undefined || body.name !== undefined || body.sector !== undefined || body.summary !== undefined || body.serviceAreas !== undefined) {
+    // Clear cached semantic vector so the next discovery search re-embeds fresh text.
+    profile.embedding = [];
+    profile.embeddingModel = '';
+    profile.embeddedAt = null;
+  }
   await profile.save();
   await recordAudit({ organisationId: String(auth.organisation._id), actor: { userId: String(auth.user._id), name: auth.user.name, role: 'STARTUP_MEMBER' }, action: material ? 'STARTUP_PROFILE_MATERIAL_CHANGE' : 'STARTUP_PROFILE_UPDATED', entityType: 'StartupProfile', entityId: String(profile._id), reason: material && profile.identityReviewedAt === null ? 'Material identity change: renewed review required' : 'Profile details updated', requestId: (req as any).requestId });
   res.json({ profile: { status: profile.status, identityReviewed: Boolean(profile.identityReviewedAt), fieldReady: profile.fieldReady, consentedDirectory: profile.consentedDirectory, materialRenewalRequired: material }, message: material ? 'Material identity details changed. Renewed review is required before new bid submissions.' : 'Profile updated.' });

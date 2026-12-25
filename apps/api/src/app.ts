@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 import rateLimit from 'express-rate-limit';
 import { config, rootDir, PRODUCT } from './config.js';
+import { isGeminiConfigured } from './gemini.js';
 import { logger } from './logger.js';
 import { AppError, err, errorHandler, requestId } from './errors.js';
 import { csrfMiddleware, optionalAuth } from './security.js';
@@ -52,7 +53,8 @@ export function createApp() {
     demoMode: config.demoMode,
     recognisedDepartmentDomains: config.recognisedDepartmentDomains,
     connectors: { gem: config.gemConnectorUrl ? 'configured' : 'manual', startupRegistry: config.startupRegistryConnectorUrl ? 'configured' : 'manual' },
-    smtp: config.smtpHost ? 'configured' : 'local_mail_catcher'
+    smtp: config.smtpHost ? 'configured' : 'local_mail_catcher',
+    ai: { configured: isGeminiConfigured(), model: config.geminiModel, embeddingModel: config.geminiEmbeddingModel }
   }));
 
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: config.authRateLimitMax, standardHeaders: true, legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait and try again.' } } });

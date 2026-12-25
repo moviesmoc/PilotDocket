@@ -136,7 +136,10 @@ export const StartupProfile = reg('StartupProfile', new Schema({
   identityReviewedBy: { type: oid, ref: 'User', default: null },
   fieldReady: { type: Boolean, default: false },
   status: { type: String, enum: ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED', 'SUSPENDED'], default: 'DRAFT' },
-  reviewHistory: { type: [Schema.Types.Mixed], default: [] }
+  reviewHistory: { type: [Schema.Types.Mixed], default: [] },
+  embedding: { type: [Number], default: [] },
+  embeddingModel: { type: String, default: '' },
+  embeddedAt: { type: Date, default: null }
 }, { timestamps: true }));
 
 export const ResearchList = reg('ResearchList', new Schema({
@@ -380,6 +383,7 @@ export const Assessment = reg('Assessment', new Schema({
   municipalVersionId: { type: oid, ref: 'ReferenceVersion', default: null },
   result: { type: Schema.Types.Mixed, required: true },
   diff: { type: Schema.Types.Mixed, default: null },
+  anomalyReport: { type: Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['RECEIVED', 'NEEDS_CORRECTION', 'READY_FOR_REVIEW', 'VALIDATED', 'RETURNED', 'DISPUTED', 'SUPERSEDED'], default: 'RECEIVED' },
   supersedesAssessmentId: { type: oid, ref: 'Assessment', default: null },
   isCurrent: { type: Boolean, default: true },

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { detectEvidenceAnomalies } from '@pilotdocket/domain';
 import { asyncHandler, err, parseBody, AppError } from '../errors.js';
 import { models } from '../models.js';
 import { authOf, requireAuth, requireWorkspace, workspaceOf } from '../security.js';
@@ -62,6 +63,27 @@ pilotsRouter.get('/pilots/:id/evidence', requireAuth, asyncHandler(async (req, r
   const assessments = focus ? await Assessment.find({ milestoneId: focus._id }).sort({ createdAt: 1 }).lean() : [];
   const validations = focus ? await Validation.find({ milestoneId: focus._id }).sort({ signedAt: 1 }).lean() : [];
   const refs = await ReferenceVersion.find({ pilotId: pilot._id }).sort({ kind: 1, version: 1 }).lean();
+  const refById = new Map<string, any>((refs as any[]).map((r: any) => [String(r._id), r]));
+  const enrichAnomaly = (a: any) => {
+    if (a.anomalyReport) return a.anomalyReport;
+    if (a.result?.mode !== 'ON_TIME_PICKUPS') return null;
+    const schedRef = refById.get(String(a.scheduleVersionId ?? ''));
+    if (!schedRef) return null;
+    const munRef = a.municipalVersionId ? refById.get(String(a.municipalVersionId)) : null;
+    const dueById = new Map<string, number>((schedRef.data ?? []).map((row: any) => [row.id, Number(row.due)]));
+    const completedById = munRef ? new Map<string, number>((munRef.data ?? []).map((row: any) => [row.id, Number(row.completed)])) : null;
+    return detectEvidenceAnomalies({
+      scheduleIds: (schedRef.data ?? []).map((row: any) => row.id),
+      dueById,
+      completedById,
+      claimResult: {
+        rows: a.result.rows ?? 0,
+        duplicateCount: a.result.duplicateCount ?? 0,
+        matched: a.result.matched ?? [],
+        flags: a.result.flags ?? []
+      }
+    });
+  };
   const startupMember = roles.includes('STARTUP_MEMBER');
   const windowOpen = !pilot.correctionClosesAt || now.getTime() < new Date(pilot.correctionClosesAt).getTime();
   const canUpload = startupMember && ['ACTIVE', 'UNDER_REVIEW'].includes(pilot.status) && windowOpen;
@@ -72,6 +94,7 @@ pilotsRouter.get('/pilots/:id/evidence', requireAuth, asyncHandler(async (req, r
     claims: claims.map((c: any) => ({ id: String(c._id), version: c.version, uploadedAt: c.uploadedAt, digest: c.digest, rowCount: c.rowCount, reason: c.reason })),
     assessments: assessments.map((a: any) => ({
       ...publicAssessment(a),
+      anomalyReport: enrichAnomaly(a),
       claimVersion: (claims.find((c: any) => String(c._id) === String(a.claimVersionId)) as any)?.version ?? null
     })),
     validations: validations.map((v: any) => ({ id: String(v._id), assessmentId: String(v.assessmentId), decision: v.decision, reason: v.reason, evidenceVersion: v.evidenceVersion, signedAt: v.signedAt, fieldCheckNotes: roles.includes('OFFICER') || roles.includes('VALIDATOR') ? v.fieldCheckNotes : undefined, validatorName: undefined })),

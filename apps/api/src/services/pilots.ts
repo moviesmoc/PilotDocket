@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  blockedDaySummary, claimDiff, deriveOutstanding, deriveTrialDecisions, evaluatePickupClaim, evaluateReviewedMetric,
+  blockedDaySummary, claimDiff, deriveOutstanding, deriveTrialDecisions, detectEvidenceAnomalies, evaluatePickupClaim, evaluateReviewedMetric,
   parseMunicipalCsv, parseScheduleCsv, formatINRFromPaise, assertTransition, PAYMENT_TRANSITIONS, type ClaimResult, type ExpansionDecisionKind, type PaymentReviewStatus
 } from '@pilotdocket/domain';
 import { models } from '../models.js';
@@ -170,6 +170,15 @@ async function createAssessmentForClaim(input: { pilot: any; milestone: any; cla
     result = normaliseResult(res, 'ON_TIME_PICKUPS');
   }
 
+  const anomalyReport = result.mode === 'ON_TIME_PICKUPS'
+    ? detectEvidenceAnomalies({
+        scheduleIds: schedule.ids,
+        dueById: schedule.due,
+        completedById: municipal,
+        claimResult: result
+      })
+    : null;
+
   const previous: any = await Assessment.findOne({ milestoneId: milestone._id, isCurrent: true }).sort({ createdAt: -1 }).lean();
   const diff = previous && result.mode === 'ON_TIME_PICKUPS' && previous.result?.mode !== 'REVIEWED_METRIC' && Array.isArray(previous.result?.matched)
     ? claimDiff(previous.result.matched, result.matched)
@@ -183,7 +192,7 @@ async function createAssessmentForClaim(input: { pilot: any; milestone: any; cla
     const created = (await Assessment.create([{
       claimVersionId: claimVersion._id, milestoneId: milestone._id, pilotId: pilot._id,
       scheduleVersionId: refs.schedule._id, municipalVersionId: refs.municipal?._id ?? null,
-      result, diff, status, supersedesAssessmentId: previous?._id ?? null, isCurrent: true
+      result, diff, anomalyReport, status, supersedesAssessmentId: previous?._id ?? null, isCurrent: true
     }], { session }))[0]!;
     await Milestone.updateOne({ _id: milestone._id }, { $set: { latestClaimVersionId: claimVersion._id, latestAssessmentId: created._id, status: status === 'READY_FOR_REVIEW' ? 'AWAITING_VALIDATION' : result.hasMissingLog ? 'AWAITING_CUSTODIAN' : 'BELOW_TARGET' } }, { session });
     await recordAudit({
@@ -327,7 +336,7 @@ export async function submitReviewedMetricClaim(input: { pilotId: string; milest
 export function publicAssessment(a: any) {
   return {
     id: String(a._id), claimVersionId: String(a.claimVersionId), milestoneId: String(a.milestoneId), pilotId: String(a.pilotId),
-    status: a.status, isCurrent: a.isCurrent, result: a.result, diff: a.diff, supersedesAssessmentId: a.supersedesAssessmentId ? String(a.supersedesAssessmentId) : null,
+    status: a.status, isCurrent: a.isCurrent, result: a.result, diff: a.diff, anomalyReport: a.anomalyReport ?? null, supersedesAssessmentId: a.supersedesAssessmentId ? String(a.supersedesAssessmentId) : null,
     scheduleVersionId: a.scheduleVersionId ? String(a.scheduleVersionId) : null, municipalVersionId: a.municipalVersionId ? String(a.municipalVersionId) : null,
     createdAt: a.createdAt, validatedAt: a.validatedAt
   };

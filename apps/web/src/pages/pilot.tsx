@@ -270,6 +270,53 @@ export function PilotMilestonesTab() {
 // ----------------------------- Evidence -----------------------------
 const TECH_SHORT: Record<string, string> = { solution: 'Solution', implementationSteps: 'Implementation steps', timeline: 'Timeline', risks: 'Risks', deliverables: 'Deliverables', costBreakdown: 'Cost breakdown', expectedOutcomes: 'Expected outcomes' };
 
+function AnomalySignalCard({ report }: { report: any }) {
+  const sev = String(report.severity ?? 'LOW');
+  const score = Number(report.score ?? 0);
+  const badgeCls = sev === 'HIGH' ? 'status-bad' : sev === 'ELEVATED' ? 'status-pending' : 'status-good';
+  const barCls = sev === 'HIGH' ? 'bg-red-text' : sev === 'ELEVATED' ? 'bg-[#C0893D]' : 'bg-teal';
+  const m = report.metrics ?? {};
+  return (
+    <div className="rounded-lg border border-rule bg-paper/50 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="kicker text-teal">AI/ML · Unsupervised evidence anomaly detector</p>
+          <p className="text-[13px] text-muted mt-0.5">{report.method}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="status-neutral">Advisory only</span>
+          <span className={badgeCls}>{humanise(sev)} · {score}/100</span>
+        </div>
+      </div>
+      <div className="h-2 w-full rounded-full bg-rule/50 overflow-hidden" role="meter" aria-valuenow={score} aria-valuemin={0} aria-valuemax={100} aria-label="Evidence anomaly score">
+        <div className={`h-full rounded-full transition-all ${barCls}`} style={{ width: `${Math.max(4, Math.min(100, score))}%` }} />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[12.5px]">
+        <div className="rounded border border-rule/80 bg-sheet px-3 py-2"><p className="kicker">Median gap</p><p className="font-semibold tnum mt-0.5">{m.medianGapSeconds !== null && m.medianGapSeconds !== undefined ? `${m.medianGapSeconds}s` : '—'}</p></div>
+        <div className="rounded border border-rule/80 bg-sheet px-3 py-2"><p className="kicker">Gap CV</p><p className="font-semibold tnum mt-0.5">{m.gapCv !== null && m.gapCv !== undefined ? m.gapCv : '—'}</p></div>
+        <div className="rounded border border-rule/80 bg-sheet px-3 py-2"><p className="kicker">SLA cutoff</p><p className="font-semibold tnum mt-0.5">{m.slaCutoffSharePercent !== null && m.slaCutoffSharePercent !== undefined ? `${m.slaCutoffSharePercent}%` : '—'}</p></div>
+        <div className="rounded border border-rule/80 bg-sheet px-3 py-2"><p className="kicker">Missing streak</p><p className="font-semibold tnum mt-0.5">{m.maxMissingStreak ?? 0}</p></div>
+      </div>
+      {(report.flags ?? []).length === 0 ? (
+        <p className="text-[13px] text-teal">No unusual timestamp bursts, bot-like uniform intervals, or SLA-cutoff clusters detected in this snapshot.</p>
+      ) : (
+        <ul className="space-y-2">
+          {report.flags.map((f: any) => (
+            <li key={f.code} className="rounded border border-rule bg-sheet px-3 py-2.5 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">{f.title}</span>
+                <span className="font-mono text-[11.5px] text-muted">{f.metric}</span>
+              </div>
+              <p className="text-muted mt-0.5">{f.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11.5px] text-muted">{report.disclaimer}</p>
+    </div>
+  );
+}
+
 export function EvidenceFlags({ flags }: { flags: any[] }) {
   const [filter, setFilter] = useState<string>('all');
   if (!flags?.length) return <p className="text-sm text-muted">No exception flags in this assessment.</p>;
@@ -608,6 +655,10 @@ export function PilotEvidenceTab() {
                     <p className="kicker mb-2">Exception flags ({res?.flags?.length ?? 0})</p>
                     <EvidenceFlags flags={res?.flags ?? []} />
                   </div>
+                )}
+
+                {!isReviewed && selected.anomalyReport && (
+                  <AnomalySignalCard report={selected.anomalyReport} />
                 )}
               </div>
             )}

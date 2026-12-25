@@ -198,21 +198,44 @@ export function ChallengeNewPage() {
         <div className="grid lg:grid-cols-2 gap-6">
           <Card>
             <h2 className="font-semibold">Describe the problem in plain language</h2>
-            <p className="text-sm text-muted mt-1">A transparent local rules assistant suggests a template and highlights missing baseline, target, unit, denominator, evidence source, deadline and responsible party. It leaves unknown facts empty and never decides eligibility or award.</p>
+            <p className="text-sm text-muted mt-1">Uses <strong>Gemini AI</strong> (with transparent local-rule fallback) to draft a structured, outcome-based challenge, scan for restrictive wording, and immediately run deterministic loophole &amp; eligibility audits. Never decides awards.</p>
             <div className="mt-4 space-y-3">
-              <Field label="Problem statement" htmlFor="cn-text"><Textarea id="cn-text" className="min-h-[160px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Our ward misses scheduled waste pickups. We have 100 scheduled stops over 30 days and want at least 90% completed on time." /></Field>
-              <div className="flex flex-wrap gap-2"><ActionButton busy={busy} onClick={runAssist} disabled={text.trim().length < 5}>Suggest a draft</ActionButton><button type="button" className="btn-ghost btn-sm" onClick={() => setAssist(null)}>Clear suggestions</button></div>
+              <Field label="Problem statement" htmlFor="cn-text"><Textarea id="cn-text" className="min-h-[160px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Our ward misses scheduled waste pickups and fuel costs are rising. We want at least 90% completed on time over 30 days within ₹50,000." /></Field>
+              <div className="flex flex-wrap gap-2"><ActionButton busy={busy} onClick={runAssist} disabled={text.trim().length < 5}>Draft &amp; audit with AI</ActionButton><button type="button" className="btn-ghost btn-sm" onClick={() => setAssist(null)}>Clear suggestions</button></div>
             </div>
           </Card>
           <Card>
-            <h2 className="font-semibold">Draft suggestions</h2>
-            {!assist ? <p className="text-sm text-muted mt-2">Suggestions appear here, clearly labelled. Nothing is saved to the draft until you apply them, and every field stays editable.</p> : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Draft suggestions &amp; audit</h2>
+              {assist && <span className={assist.provider === 'gemini' ? 'status-good' : 'status-neutral'}>{assist.provider === 'gemini' ? `Gemini · ${assist.model}` : 'Local rules fallback'}</span>}
+            </div>
+            {!assist ? <p className="text-sm text-muted mt-2">Suggestions, restrictive-clause warnings, and automatic loophole/eligibility checks appear here before anything is saved.</p> : (
               <div className="mt-3 space-y-3">
-                <Notice kind="warn">{assist.label} {assist.aiNotice}</Notice>
-                <div><p className="kicker">Template</p><p className="text-sm">{humanise(assist.template)}</p></div>
+                <Notice kind={assist.provider === 'gemini' ? 'good' : 'warn'}>{assist.label} {assist.aiNotice}</Notice>
+                {assist.audit && (
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <div className="rounded-lg border border-rule bg-paper/60 p-3 text-[12.5px]">
+                      <p className="kicker">Eligibility impact</p>
+                      <p className="font-semibold text-ink tnum mt-1">{assist.audit.eligibilityImpact?.eligibleCount ?? 0} / {assist.audit.eligibilityImpact?.denominator ?? 0} eligible</p>
+                      <p className="text-muted mt-0.5">Turnover ₹{assist.audit.eligibilityImpact?.minTurnoverLakh ?? 0}L · {assist.audit.eligibilityImpact?.minYears ?? 0} yrs</p>
+                    </div>
+                    <div className={`rounded-lg border p-3 text-[12.5px] ${assist.audit.stressTest?.loopholeFound ? 'border-amber-border bg-amber-bg/60' : 'border-green-border bg-green-bg/50'}`}>
+                      <p className="kicker">Loophole stress test</p>
+                      <p className="font-semibold text-ink mt-1">{assist.audit.stressTest?.loopholeFound ? 'Loophole detected' : 'No zero-service loophole'}</p>
+                      <p className="text-muted mt-0.5 line-clamp-2">{assist.audit.stressTest?.recommendation}</p>
+                    </div>
+                  </div>
+                )}
+                {assist.clauseWarnings?.length > 0 && (
+                  <div className="rounded-lg border border-amber-border bg-amber-bg/60 p-3 text-sm">
+                    <p className="kicker text-amber-text">Restrictive / ambiguous clause scanner</p>
+                    <ul className="mt-1 text-[13px] list-disc pl-5 space-y-0.5">{assist.clauseWarnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul>
+                  </div>
+                )}
+                <div><p className="kicker">Template / sector</p><p className="text-sm">{humanise(assist.template)}</p></div>
                 {assist.notes?.length > 0 && <ul className="text-sm text-muted list-disc pl-5">{assist.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}
                 {assist.missing?.length > 0 && <div><p className="kicker">Still missing</p><ul className="text-sm list-disc pl-5">{assist.missing.map((m: string, i: number) => <li key={i}>{m}</li>)}</ul></div>}
-                <div><p className="kicker">Suggested field values</p><pre className="text-[12px] bg-paper border border-rule rounded p-3 overflow-x-auto">{JSON.stringify(assist.suggestions, null, 2)}</pre></div>
+                <div><p className="kicker">Suggested field values</p><pre className="text-[12px] bg-paper border border-rule rounded p-3 overflow-x-auto max-h-56">{JSON.stringify(assist.suggestions, null, 2)}</pre></div>
                 <ActionButton busy={busy} onClick={applyAssist}>Apply suggestions and open editor</ActionButton>
               </div>
             )}
@@ -1143,7 +1166,7 @@ function SelectionTab({ d, reload, setFlash, setErr }: { d: any; reload: () => P
 // ------------------------------- Directory -------------------------------
 export function GovStartupsPage() {
   const [sp, setSp] = useSearchParams();
-  const filters = { tags: sp.get('tags') ?? '', sector: sp.get('sector') ?? '', region: sp.get('region') ?? '', fieldReady: sp.get('fieldReady') ?? '', minTurnoverLakh: sp.get('minTurnoverLakh') ?? '', minYears: sp.get('minYears') ?? '', roundId: sp.get('roundId') ?? '' };
+  const filters = { q: sp.get('q') ?? '', tags: sp.get('tags') ?? '', sector: sp.get('sector') ?? '', region: sp.get('region') ?? '', fieldReady: sp.get('fieldReady') ?? '', minTurnoverLakh: sp.get('minTurnoverLakh') ?? '', minYears: sp.get('minYears') ?? '', roundId: sp.get('roundId') ?? '' };
   const query = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => { if (v) query.set(k, v); });
   const q = useQuery<any>({ queryKey: ['gov', 'startups', query.toString()], queryFn: () => api(`/api/v1/gov/startups?${query.toString()}`), placeholderData: (prev: any) => prev });
@@ -1183,6 +1206,11 @@ export function GovStartupsPage() {
       {msg && <div className="mb-3"><Notice kind="good" live>{msg}</Notice></div>}
       {err ? <div className="mb-3"><ErrorPanel error={err} /></div> : null}
       <form className="sheet p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end mb-5" onSubmit={(e) => e.preventDefault()}>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <Field label="Describe the problem (AI semantic search)" hint="Ranks opted-in startups by meaning using Gemini vector embeddings — zero bonus marks in evaluation." htmlFor="gs-q">
+            <Input id="gs-q" value={filters.q} onChange={(e) => set({ q: e.target.value })} placeholder="e.g. municipal garbage fleet tracking, urban water pipe leaks, clinic cold-chain alerts" />
+          </Field>
+        </div>
         <Field label="Capability tags" htmlFor="gs-tags"><Input id="gs-tags" value={filters.tags} onChange={(e) => set({ tags: e.target.value, roundId: filters.roundId })} placeholder="routing, gps, dispatch" /></Field>
         <Field label="Sector" htmlFor="gs-sector"><Input id="gs-sector" value={filters.sector} onChange={(e) => set({ sector: e.target.value })} placeholder="sanitation, water…" /></Field>
         <Field label="Region" htmlFor="gs-region"><Input id="gs-region" value={filters.region} onChange={(e) => set({ region: e.target.value })} placeholder="Vadodara, Surat…" /></Field>
@@ -1200,9 +1228,13 @@ export function GovStartupsPage() {
       {q.isLoading ? <LoadingBlock rows={4} /> : q.isError ? <ErrorPanel error={q.error} onRetry={() => q.refetch()} /> : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <p className="text-[13.5px] text-muted" role="status">
-              <strong className="text-ink tnum">{q.data.total}</strong> approved profile{q.data.total === 1 ? '' : 's'}
-              {q.data.browse ? ' · Browsing all opted-in profiles' : ` · Matching tags: ${(q.data.queryTags ?? []).join(', ')}`}
+            <p className="text-[13.5px] text-muted flex flex-wrap items-center gap-2" role="status">
+              <span>
+                <strong className="text-ink tnum">{q.data.total}</strong> approved profile{q.data.total === 1 ? '' : 's'}
+                {q.data.browse ? ' · Browsing all opted-in profiles' : `${q.data.semanticQuery ? ` · Meaning search: “${q.data.semanticQuery}”` : ''}${q.data.queryTags?.length ? ` · Tags: ${(q.data.queryTags ?? []).join(', ')}` : ''}`}
+              </span>
+              {q.data.semanticMode === 'gemini' && <span className="status-good">Semantic · {q.data.semanticModel}</span>}
+              {q.data.semanticMode === 'lexical_fallback' && <span className="status-neutral">Keyword fallback</span>}
             </p>
             <div className="flex items-center gap-2">
               <span className="text-[12.5px] text-muted tnum">Selected ({compareIds.length}/3)</span>
@@ -1227,7 +1259,14 @@ export function GovStartupsPage() {
                     {r.browse ? (
                       <span className={r.fieldReady ? 'status-good' : 'status-pending'}>{r.fieldReady ? 'Field ready' : 'Pending readiness'}</span>
                     ) : (
-                      <span className="status-good tnum shrink-0">{r.relevance}% match</span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="status-good tnum">{r.relevance ?? 0}% match</span>
+                        {r.semanticScore !== null && r.semanticScore !== undefined && (
+                          <span className="text-[11px] font-mono text-muted tnum">
+                            sem {r.semanticScore}%{r.tagScore !== null && r.tagScore !== undefined ? ` · tag ${r.tagScore}%` : ''}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 

@@ -943,3 +943,230 @@ export function stressTestContract(input: {
     recommendation
   };
 }
+
+// ---------- Unsupervised Evidence Anomaly Detector (pure statistical ML) ----------
+
+export type AnomalySeverity = 'LOW' | 'ELEVATED' | 'HIGH';
+
+export interface AnomalyFlag {
+  code: 'BURST_LOGGING' | 'SYNTHETIC_UNIFORMITY' | 'SLA_CUTOFF_CLUSTER' | 'DUPLICATE_CONCENTRATION' | 'MISSING_LOG_STREAK';
+  severity: AnomalySeverity;
+  metric: string;
+  title: string;
+  detail: string;
+}
+
+export interface AnomalyReport {
+  score: number;
+  severity: AnomalySeverity;
+  sampleSize: number;
+  advisory: true;
+  method: string;
+  disclaimer: string;
+  metrics: {
+    medianGapSeconds: number | null;
+    madGapSeconds: number | null;
+    gapCv: number | null;
+    slaCutoffSharePercent: number | null;
+    duplicateSharePercent: number;
+    maxMissingStreak: number;
+  };
+  flags: AnomalyFlag[];
+}
+
+function medianOf(nums: number[]): number {
+  if (!nums.length) return 0;
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[mid - 1]! + s[mid]!) / 2 : s[mid]!;
+}
+
+export function detectEvidenceAnomalies(input: {
+  scheduleIds: string[];
+  dueById: Map<string, number> | Record<string, number>;
+  completedById: Map<string, number> | Record<string, number> | null;
+  claimResult: Pick<ClaimResult, 'rows' | 'duplicateCount' | 'flags' | 'matched'>;
+}): AnomalyReport {
+  const dueMap = input.dueById instanceof Map ? input.dueById : new Map(Object.entries(input.dueById));
+  const compMap = !input.completedById
+    ? null
+    : input.completedById instanceof Map
+      ? input.completedById
+      : new Map(Object.entries(input.completedById));
+
+  const flags: AnomalyFlag[] = [];
+  let score = 0;
+
+  // 1. Duplicate concentration (from claim CSV rows)
+  const totalRows = Math.max(1, input.claimResult.rows);
+  const dupCount = input.claimResult.duplicateCount ?? 0;
+  const duplicateSharePercent = Math.round((dupCount * 1000) / totalRows) / 10;
+  if (dupCount >= 3) {
+    const repeatIds = input.claimResult.flags.filter((f) => f.reason === 'repeat').map((f) => f.id);
+    const uniqueRepeats = new Set(repeatIds).size;
+    const sev: AnomalySeverity = duplicateSharePercent >= 10 || dupCount >= 6 ? 'ELEVATED' : 'LOW';
+    score += dupCount >= 6 ? 20 : 12;
+    flags.push({
+      code: 'DUPLICATE_CONCENTRATION',
+      severity: sev,
+      metric: `${dupCount} repeats (${duplicateSharePercent}%)`,
+      title: 'Repeated IDs in claim snapshot',
+      detail: `${dupCount} duplicate row(s) across ${uniqueRepeats} unique pickup ID(s) were stripped before scoring. Verify whether the export job re-appended a batch.`
+    });
+  }
+
+  // 2. Missing-log contiguous streaks in schedule order
+  const missingSet = new Set(input.claimResult.flags.filter((f) => f.reason === 'missing log').map((f) => f.id));
+  let maxMissingStreak = 0;
+  let curStreak = 0;
+  for (const id of input.scheduleIds) {
+    if (missingSet.has(id)) {
+      curStreak++;
+      if (curStreak > maxMissingStreak) maxMissingStreak = curStreak;
+    } else {
+      curStreak = 0;
+    }
+  }
+  if (maxMissingStreak >= 3) {
+    score += maxMissingStreak >= 6 ? 18 : 10;
+    flags.push({
+      code: 'MISSING_LOG_STREAK',
+      severity: maxMissingStreak >= 6 ? 'ELEVATED' : 'LOW',
+      metric: `${maxMissingStreak} consecutive IDs`,
+      title: 'Contiguous missing municipal log streak',
+      detail: `${maxMissingStreak} scheduled stops in a row have no independent city completion record. Check custodian ingestion or device outage — never treat missing city logs as proven startup misconduct.`
+    });
+  }
+
+  // Timestamp-based unsupervised checks on independent municipal log
+  const timestamps: number[] = [];
+  const leadTimesMs: number[] = [];
+  if (compMap) {
+    for (const [id, completedMs] of compMap.entries()) {
+      if (!Number.isFinite(completedMs)) continue;
+      timestamps.push(completedMs);
+      const dueMs = dueMap.get(id);
+      if (dueMs !== undefined && Number.isFinite(dueMs) && completedMs <= dueMs) {
+        leadTimesMs.push(dueMs - completedMs);
+      }
+    }
+  }
+  timestamps.sort((a, b) => a - b);
+
+  let medianGapSeconds: number | null = null;
+  let madGapSeconds: number | null = null;
+  let gapCv: number | null = null;
+  let slaCutoffSharePercent: number | null = null;
+
+  if (timestamps.length >= 6) {
+    const gapsSec: number[] = [];
+    let identicalTimestamps = 0;
+    let maxSameMinute = 0;
+    const minuteBuckets = new Map<number, number>();
+    for (let i = 0; i < timestamps.length; i++) {
+      const bucket = Math.floor(timestamps[i]! / 60000);
+      const cnt = (minuteBuckets.get(bucket) ?? 0) + 1;
+      minuteBuckets.set(bucket, cnt);
+      if (cnt > maxSameMinute) maxSameMinute = cnt;
+      if (i > 0) {
+        const diffSec = (timestamps[i]! - timestamps[i - 1]!) / 1000;
+        gapsSec.push(diffSec);
+        if (diffSec === 0) identicalTimestamps++;
+      }
+    }
+
+    const med = medianOf(gapsSec);
+    const mad = medianOf(gapsSec.map((g) => Math.abs(g - med)));
+    medianGapSeconds = Math.round(med * 10) / 10;
+    madGapSeconds = Math.round(mad * 10) / 10;
+
+    // 3. Burst logging via Modified Z-score (MAD) + same-minute density
+    let burstOutliers = 0;
+    if (mad > 0) {
+      for (const g of gapsSec) {
+        const modZ = (0.6745 * (med - g)) / mad;
+        if (modZ >= 3.5 && g <= 10) burstOutliers++;
+      }
+    }
+    if (identicalTimestamps >= 3 || burstOutliers >= 4 || maxSameMinute >= Math.max(8, Math.ceil(timestamps.length * 0.25))) {
+      const sev: AnomalySeverity = identicalTimestamps >= 5 || maxSameMinute >= Math.ceil(timestamps.length * 0.4) ? 'HIGH' : 'ELEVATED';
+      score += sev === 'HIGH' ? 35 : 22;
+      flags.push({
+        code: 'BURST_LOGGING',
+        severity: sev,
+        metric: `${maxSameMinute} in 1 min · ${identicalTimestamps} identical`,
+        title: 'Timestamp burst clustering detected',
+        detail: `Up to ${maxSameMinute} completions share the same minute (${identicalTimestamps} exact-same timestamp pairs, ${burstOutliers} MAD burst outliers). Field-check for bulk backfilling.`
+      });
+    }
+
+    // 4. Synthetic uniform spacing (low coefficient of variation across positive gaps)
+    const positiveGaps = gapsSec.filter((g) => g > 0);
+    if (positiveGaps.length >= 5) {
+      const mean = positiveGaps.reduce((a, b) => a + b, 0) / positiveGaps.length;
+      const variance = positiveGaps.reduce((a, b) => a + (b - mean) ** 2, 0) / positiveGaps.length;
+      const cv = mean > 0 ? Math.sqrt(variance) / mean : 0;
+      gapCv = Math.round(cv * 1000) / 1000;
+      if (cv < 0.05) {
+        score += 28;
+        flags.push({
+          code: 'SYNTHETIC_UNIFORMITY',
+          severity: 'HIGH',
+          metric: `CV = ${gapCv} (mean ${Math.round(mean)}s)`,
+          title: 'Suspiciously uniform completion intervals',
+          detail: `Completion gaps show very low variance (CV = ${gapCv} < 0.05), which is atypical for manual street operations. Confirm logs came from real-time device events.`
+        });
+      }
+    }
+  }
+
+  // 5. SLA-cutoff clustering (last 10 min before due_at)
+  if (leadTimesMs.length >= 6) {
+    const within10Min = leadTimesMs.filter((ms) => ms <= 10 * 60 * 1000).length;
+    const share = Math.round((within10Min * 1000) / leadTimesMs.length) / 10;
+    slaCutoffSharePercent = share;
+    if (share >= 60) {
+      score += share >= 80 ? 25 : 16;
+      flags.push({
+        code: 'SLA_CUTOFF_CLUSTER',
+        severity: share >= 80 ? 'HIGH' : 'ELEVATED',
+        metric: `${share}% in final 10 min`,
+        title: 'Clustering near SLA cutoff deadline',
+        detail: `${within10Min} of ${leadTimesMs.length} on-time records (${share}%) landed within the last 10 minutes before the due timestamp. Spot-check timestamps during independent validation.`
+      });
+    }
+  }
+
+  const boundedScore = Math.max(0, Math.min(100, Math.round(score)));
+  const severity: AnomalySeverity = boundedScore >= 55 ? 'HIGH' : boundedScore >= 25 ? 'ELEVATED' : 'LOW';
+
+  return {
+    score: boundedScore,
+    severity,
+    sampleSize: timestamps.length,
+    advisory: true,
+    method: 'Unsupervised statistical checks (MAD Modified Z-score, CV uniformity, SLA cutoff density)',
+    disclaimer: 'Advisory signal for independent validation only. Never auto-rejects a submission or decides payment.',
+    metrics: { medianGapSeconds, madGapSeconds, gapCv, slaCutoffSharePercent, duplicateSharePercent, maxMissingStreak },
+    flags
+  };
+}
+
+// ---------- Vector Cosine Similarity (used by Semantic Startup Matching) ----------
+
+export function cosineSimilarity(a: number[], b: number[]): number {
+  if (!a.length || !b.length || a.length !== b.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const av = a[i]!;
+    const bv = b[i]!;
+    dot += av * bv;
+    normA += av * av;
+    normB += bv * bv;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  if (denom === 0 || !Number.isFinite(denom)) return 0;
+  return dot / denom;
+}

@@ -20,7 +20,9 @@ export const logger = pino({
       'otp',
       '*.otp',
       'otpHash',
-      '*.otpHash'
+      '*.otpHash',
+      'geminiApiKey',
+      '*.geminiApiKey'
     ],
     censor: '[redacted]'
   }
