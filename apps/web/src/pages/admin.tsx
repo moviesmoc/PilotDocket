@@ -27,7 +27,7 @@ export function AdminVerificationsPage() {
         <Field label="Request type" htmlFor="av-type"><Select id="av-type" value={filters.type} onChange={(e) => set({ type: e.target.value })}><option value="">All types</option><option value="DEPARTMENT_OFFICER">Department officer</option><option value="STARTUP">Startup</option></Select></Field>
         <Field label="Status" htmlFor="av-status"><Select id="av-status" value={filters.status} onChange={(e) => set({ status: e.target.value })}><option value="">Open and decided</option>{VERIFY_STATUSES.map((s) => <option key={s} value={s}>{humanise(s)}</option>)}</Select></Field>
         <Field label="Age" htmlFor="av-age"><Select id="av-age" value={filters.age} onChange={(e) => set({ age: e.target.value })}><option value="any">Any age</option><option value="over2">Over 2 days</option><option value="over7">Over 7 days</option></Select></Field>
-        <div className="self-end"><ActionButton variant="secondary" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Reset filters</ActionButton></div>
+        <div className="self-end flex gap-2"><ActionButton variant="secondary" busy={q.isFetching} onClick={() => q.refetch()}>Refresh</ActionButton><ActionButton variant="ghost" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Reset filters</ActionButton></div>
       </div>
       {q.isLoading ? <LoadingBlock rows={4} /> : q.isError ? <ErrorPanel error={q.error} onRetry={() => q.refetch()} /> : (
         <div className="sheet overflow-x-auto">
@@ -38,7 +38,7 @@ export function AdminVerificationsPage() {
                 <tr key={r.id}>
                   <td className="font-mono text-[12px]">{r.caseNumber ?? '—'}</td>
                   <td><p className="font-medium">{r.applicantName}</p><p className="text-[12px] text-muted break-all">{r.applicantEmail}</p></td>
-                  <td><p>{r.type === 'STARTUP' ? 'Startup review' : 'Department officer'}</p><p className="text-[12px] text-muted">{r.organisationName}</p></td>
+                  <td><p>{r.type === 'STARTUP' ? 'Startup review' : 'Department officer'}</p><p className="text-[12px] text-muted">{r.organisationName}</p>{(r.materialChange || r.version > 1) && ['SUBMITTED', 'IN_REVIEW'].includes(r.status) && <span className="status-pending mt-1">Material change · re-review</span>}</td>
                   <td className="whitespace-nowrap">{fmtIST(r.submittedAt, 'd MMM yyyy')}<p className="text-[12px] text-muted">{relativeAge(r.submittedAt)}</p></td>
                   <td><StatusBadge value={r.status} /></td>
                   <td className="tnum">v{r.version}</td>
@@ -86,7 +86,12 @@ export function AdminVerificationDetailPage() {
         }
       });
       setFlash(`Decision recorded: ${humanise(decision)}.`);
-      await q.refetch(); await qc.invalidateQueries({ queryKey: ['notifications-unread'] });
+      await q.refetch();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin', 'verifications'] }),
+        qc.invalidateQueries({ queryKey: ['admin', 'organisations'] }),
+        qc.invalidateQueries({ queryKey: ['notifications-unread'] })
+      ]);
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (

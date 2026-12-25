@@ -337,7 +337,7 @@ adminRouter.get('/verifications', asyncHandler(async (req, res) => {
   if (q.status !== 'DRAFT' && !q.status) filter.status = { $in: ['SUBMITTED', 'IN_REVIEW', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED', 'SUSPENDED'] };
   const limit = 20;
   const [rows, total] = await Promise.all([
-    VerificationRequest.find(filter).sort({ submittedAt: -1, updatedAt: -1 }).skip((q.page - 1) * limit).limit(limit).lean(),
+    VerificationRequest.find(filter).sort({ updatedAt: -1, submittedAt: -1 }).skip((q.page - 1) * limit).limit(limit).lean(),
     VerificationRequest.countDocuments(filter)
   ]);
   const items = [];
@@ -346,6 +346,7 @@ adminRouter.get('/verifications', asyncHandler(async (req, res) => {
     const org = r.organisationId ? await Organisation.findById(r.organisationId).lean() : null;
     items.push({
       id: String(r._id), caseNumber: r.caseNumber, type: r.type, status: r.status, version: r.version,
+      materialChange: Boolean(r.data?.materialChange),
       applicantName: user?.name ?? r.data?.fullName ?? '', applicantEmail: user?.email ?? '',
       organisationName: org?.name ?? r.data?.proposedDepartmentName ?? r.data?.organisationName ?? '',
       submittedAt: r.submittedAt, decidedAt: r.decidedAt, publicReason: r.publicReason, lockVersion: r.lockVersion
