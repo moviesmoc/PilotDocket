@@ -195,8 +195,8 @@ export function ChallengeNewPage() {
         </Card>
       )}
       {mode === 'plain' && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
+        <div className="grid lg:grid-cols-2 gap-6 min-w-0 items-start">
+          <Card className="min-w-0">
             <h2 className="font-semibold">Describe the problem in plain language</h2>
             <p className="text-sm text-muted mt-1">Uses <strong>Gemini AI</strong> (with transparent local-rule fallback) to draft a structured, outcome-based challenge, scan for restrictive wording, and immediately run deterministic loophole &amp; eligibility audits. Never decides awards.</p>
             <div className="mt-4 space-y-3">
@@ -204,7 +204,7 @@ export function ChallengeNewPage() {
               <div className="flex flex-wrap gap-2"><ActionButton busy={busy} onClick={runAssist} disabled={text.trim().length < 5}>Draft &amp; audit with AI</ActionButton><button type="button" className="btn-ghost btn-sm" onClick={() => setAssist(null)}>Clear suggestions</button></div>
             </div>
           </Card>
-          <Card>
+          <Card className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Draft suggestions &amp; audit</h2>
               {assist && <span className={assist.provider === 'gemini' ? 'status-good' : 'status-neutral'}>{assist.provider === 'gemini' ? `Gemini · ${assist.model}` : 'Local rules fallback'}</span>}
@@ -235,7 +235,7 @@ export function ChallengeNewPage() {
                 <div><p className="kicker">Template / sector</p><p className="text-sm">{humanise(assist.template)}</p></div>
                 {assist.notes?.length > 0 && <ul className="text-sm text-muted list-disc pl-5">{assist.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}
                 {assist.missing?.length > 0 && <div><p className="kicker">Still missing</p><ul className="text-sm list-disc pl-5">{assist.missing.map((m: string, i: number) => <li key={i}>{m}</li>)}</ul></div>}
-                <div><p className="kicker">Suggested field values</p><pre className="text-[12px] bg-paper border border-rule rounded p-3 overflow-x-auto max-h-56">{JSON.stringify(assist.suggestions, null, 2)}</pre></div>
+                <div><p className="kicker">Suggested field values</p><pre className="text-[12px] bg-paper border border-rule rounded p-3 overflow-x-auto max-h-56 max-w-full whitespace-pre-wrap break-words">{JSON.stringify(assist.suggestions, null, 2)}</pre></div>
                 <ActionButton busy={busy} onClick={applyAssist}>Apply suggestions and open editor</ActionButton>
               </div>
             )}
