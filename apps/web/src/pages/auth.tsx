@@ -74,7 +74,22 @@ export function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const next = safeNext(sp.get('next'));
-  const landing = (m: { activeWorkspace: { role: string } | null; user: { platformAdmin: boolean } }) => next ?? (m.activeWorkspace ? roleHome(m.activeWorkspace.role) : m.user.platformAdmin ? '/admin/verifications' : '/account');
+  const nextMatchesRole = (path: string | null, role: string | null, platformAdmin: boolean) => {
+    if (!path) return false;
+    if (path.startsWith('/admin')) return platformAdmin;
+    if (path.startsWith('/gov')) return role === 'OFFICER';
+    if (path.startsWith('/startup')) return role === 'STARTUP_MEMBER';
+    if (path.startsWith('/expert')) return role === 'EXPERT';
+    if (path.startsWith('/validator')) return role === 'VALIDATOR';
+    if (path.startsWith('/finance')) return role === 'FINANCE';
+    if (path.startsWith('/pilots')) return ['OFFICER', 'STARTUP_MEMBER', 'VALIDATOR', 'FINANCE'].includes(role ?? '');
+    return true;
+  };
+  const landing = (m: { activeWorkspace: { role: string } | null; user: { platformAdmin: boolean } }) => {
+    const role = m.activeWorkspace?.role ?? null;
+    if (next && nextMatchesRole(next, role, m.user.platformAdmin)) return next;
+    return role ? roleHome(role) : m.user.platformAdmin ? '/admin/verifications' : '/account';
+  };
   useEffect(() => {
     if (me) nav(landing(me), { replace: true });
   }, [me, nav, next]);

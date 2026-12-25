@@ -532,13 +532,15 @@ export async function govDashboard(orgId: string) {
     if (r.status === 'DRAFT') {
       items.push({ kind: 'DRAFT', priority: 1, title: `Unpublished draft: ${r.title}`, why: 'A draft round is not visible to startups until it is published.', owner: r.responsibleOfficer || 'Responsible officer', dueAt: r.closeAt, link: `/gov/challenges/${String(ch?._id ?? r._id)}/edit`, action: 'Finish and publish' });
     } else if (r.status === 'OPEN') {
-      if (ch?.publishedRoundId && String(ch.publishedRoundId) === String(r._id)) openChallenges++;
+      if (ch?.publishedRoundId && String(ch.publishedRoundId) !== String(r._id)) continue;
+      openChallenges++;
       const close = new Date(r.closeAt).getTime();
       const days = Math.ceil((close - now.getTime()) / 86400000);
       if (days <= 7) {
         items.push({ kind: 'CLOSING', priority: days <= 1 ? 0 : 2, title: `Closing soon: ${r.title}`, why: days < 0 ? 'The closing time passed. The round closes on the next check.' : `Closes in ${days} day${days === 1 ? '' : 's'} at the published time.`, owner: r.responsibleOfficer || 'Responsible officer', dueAt: r.closeAt, link: `/gov/challenges/${String(ch?._id ?? r._id)}`, action: 'Review invitations and clarifications' });
       }
     } else if (r.status === 'CLOSED' || r.status === 'EVALUATING') {
+      if (ch?.publishedRoundId && String(ch.publishedRoundId) !== String(r._id)) continue;
       const selection = await models.Selection.findOne({ roundId: r._id }).lean();
       if (!selection) {
         const bidCount = await Bid.countDocuments({ roundId: r._id, status: 'SUBMITTED' });

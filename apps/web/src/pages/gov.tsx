@@ -1042,7 +1042,19 @@ function SelectionTab({ d, reload, setFlash, setErr }: { d: any; reload: () => P
   const [busy, setBusy] = useState(false);
   if (!pub) return <EmptyState title="Selection happens after evaluation">Publish a round, close it and complete independent reviews first.</EmptyState>;
   if (board.isLoading) return <LoadingBlock rows={4} />;
-  if (board.isError) return <ErrorPanel error={board.error} onRetry={() => board.refetch()} />;
+  if (board.isError) {
+    const status = (board.error as any)?.status;
+    if (status === 409) {
+      return (
+        <Card>
+          <h2 className="font-semibold">Selection opens after bidding closes</h2>
+          <p className="text-sm text-muted mt-1">{(board.error as any)?.message ?? `This round is still ${humanise(pub.status).toLowerCase()}.`} Selection becomes available once the round closes ({fmtIST(pub.closeAt)}) and assigned experts finalise their anonymous reviews.</p>
+          <div className="mt-3"><ActionButton variant="secondary" className="btn-sm" onClick={() => board.refetch()} busy={board.isFetching}>Check again</ActionButton></div>
+        </Card>
+      );
+    }
+    return <ErrorPanel error={board.error} onRetry={() => board.refetch()} />;
+  }
   const b = board.data;
   const ranked: any[] = [...(b.bids ?? [])].sort((x, y) => (x.rank ?? 99) - (y.rank ?? 99));
   const topId = b.rankedBidIds?.[0];
