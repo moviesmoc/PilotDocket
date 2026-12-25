@@ -1,33 +1,46 @@
 # PilotDocket
 
-**Hack-A-Throne 2027 · PS12 — “Startup-friendly public procurement mechanism”**
+**Hack-A-Throne 2027 · PS12 — Startup-friendly public procurement mechanism**
 
-PilotDocket is an evidence-based civic procurement prototype that lets city departments stress-test tender rules before publishing, discover startups both publicly and privately under **one equal rubric**, score proposals anonymously, verify CSV field evidence against fixed municipal records, track two-sided delays, and keep **Performance**, **Payment**, and **Expansion** as three **separate** auditable decisions.
+**Live Prototype:** [https://pilotdocket.vercel.app](https://pilotdocket.vercel.app) · **License:** [MIT](LICENSE)
+
+PilotDocket is an evidence-based civic procurement platform that helps government departments draft outcome-based pilot challenges, prevent unfair tender exclusions before publishing, discover startups both publicly and via semantic search under **one equal blind rubric**, verify CSV field evidence with anomaly signals, track overlapping two-sided delays, and keep **Performance**, **Payment**, and **Expansion** as three **separate** auditable decisions.
 
 > **Independent prototype · Fictional sample data · No real payments, signatures, or government registry lookups.**
-> All departments, startups, people, scores, files, and settlements are fictional. PilotDocket is not a government system and does not claim legal compliance or real bank transfers.
+> All departments, startups, people, scores, files, and settlements are fictional. PilotDocket is not a government system and does not execute real bank transfers.
 
 ---
 
-## Documentation for Teammates & Judges
+## Documentation for Judges & Teammates
 
 - **[Teammate Walkthrough & Module Guide (PDF)](docs/PilotDocket_Teammate_Guide.pdf)** — Plain-English guide to every module, worked examples (`VAD-01`, `VAD-02`, `VAD-03`, `SUR-01`, `AHM-01`), architecture diagram, roles, and step-by-step live walkthrough.
 - **[Hosting Guide — Vercel Only + MongoDB Atlas](docs/DEPLOYMENT.md)** — Single-project Vercel deployment (`apps/web` + `/api/index.js` serverless Express API) connected to MongoDB Atlas.
-- **[Demo Plan & Checkpoints](docs/DEMO.md)** — Demo checkpoints and recording plan.
-- **[Test Results](docs/TEST_RESULTS.md)** · **[PS12 Coverage](docs/PS12_COVERAGE.md)**
+- **[Demo Plan & Checkpoints](docs/DEMO.md)** · **[Test Results](docs/TEST_RESULTS.md)** · **[PS12 Coverage](docs/PS12_COVERAGE.md)**
 
 ---
 
-## Key Differentiators (Non-CRUD Engines)
+## Why PilotDocket (Not Another Tender CRUD Portal)
 
-All decision math lives deterministically in `packages/domain/src/index.ts` (zero invented AI percentages):
+An official **Comptroller & Auditor General of India (CAG)** compliance audit of Karnataka's Grand Challenge Initiative found that **6** shortlisted solutions received **₹3.13 crore** in grants (₹4.13 crore total spend), yet **0** were scaled by host departments — in one water-monitoring pilot targeting 50 installations, late departmental clearances covered only 4 centres.
 
-1. **Tender Loophole Stress Test (`stressTestContract`)** — Detects before publication if a vendor can hit a 90% overall target while leaving an entire ward at 0% service, and flags impossible targets when government-blocked access exceeds the allowed miss budget.
-2. **Eligibility Impact Simulator (`impact`)** — Shows how discretionary gates (₹50 lakh turnover, 3 years' experience) shrink the startup pool (`2/8 → 3/8 → 3/8 → 6/8`) while mandatory identity verification and field readiness stay locked.
-3. **Dual Discovery + Equal-Rubric Fairness (`discover`, `scoreBid`, `averageReviews`)** — Departments publish open calls and save/invite startups from a private Research List. Invitations add **zero bonus marks**: in `VAD-01`, public applicant **LoopRoute (`83.0`)** beats invited **WardPath (`80.5`)** under masked `50% / 30% / 20%` scoring.
-4. **CSV Evidence Verification & Version Diff (`evaluatePickupClaim`, `claimDiff`)** — Strips duplicate IDs against a locked city schedule and independent municipal log (`94` claimed → `6` repeats → `88 → 89 → 90`), preserves SHA-256 hashes and version diffs, and separates missing city logs from startup failure.
-5. **Two-Sided Accountability & Delay Overlap (`blockedDaySummary`)** — Merges overlapping government-caused delays (`[0, 8)` + `[5, 12)` = **12 blocked days**, **3 overlap**, **18 usable days** out of 30) instead of double-counting.
-6. **Decoupled Payment vs. Expansion (`deriveTrialDecisions`, `deriveOutstanding`)** — Even after a startup hits `90/100` and receives validator sign-off, **Finance** reviews milestone payouts independently (after certificate acceptance), while **Expansion** stays **On hold** on the **government department** until Ward C, D, and E clearances arrive.
+PilotDocket puts **AI only where it helps people think** (drafting, scanning, matching, anomaly flagging) and keeps **all consequential scoring, eligibility, verification, and payment math 100% deterministic and human-decided**.
+
+### 1. Deterministic Engines (`packages/domain/src/index.ts`)
+
+1. **Tender Loophole Stress Test (`stressTestContract`)** — Tests before publication whether a vendor can hit an aggregate target (e.g. 90%) while skipping an entire small ward at 0% service, and closes the gap with a frozen per-zone coverage floor (e.g. 70%).
+2. **Eligibility Impact Simulator (`impact`)** — Previews how discretionary gates (minimum turnover, operating years) shrink the startup pool (`2/8 → 3/8 → 3/8 → 6/8` in the reference cohort) while mandatory identity review and field readiness stay locked.
+3. **Dual Discovery & Equal-Rubric Fairness (`discover`, `scoreBid`, `averageReviews`)** — Departments publish open calls and maintain private Research Lists/invitations. Invitations add **zero bonus marks**: in `VAD-01`, public applicant **LoopRoute (`83.0`)** beats invited **WardPath (`80.5`)** under blind `50% / 30% / 20%` scoring with conflict declarations.
+4. **CSV Evidence Reconciliation & Version Diff (`evaluatePickupClaim`, `claimDiff`)** — Cross-checks startup CSV uploads against the fixed municipal schedule and independent municipal log (`94` claimed → `6` duplicate rows stripped → `88 → 89 → 90`), preserving immutable SHA-256 hashes and version diffs.
+5. **Two-Sided Accountability & Delay Overlap (`blockedDaySummary`)** — Merges overlapping government delays (`[0, 8)` + `[5, 12)` = **12 unique blocked days**, **3 overlap**, **18 active days** out of 30) instead of double-counting.
+6. **Decoupled Payment vs. Expansion (`deriveTrialDecisions`, `deriveOutstanding`)** — Even after verified `90/100` performance and independent validator sign-off, **Finance** queues milestone review independently (once the certificate is filed), while **Expansion** stays **On hold** until the department clears remaining ward permissions (2/5 cleared in `VAD-01`).
+
+### 2. AI / ML Features (Live via Gemini API + Local Fallbacks)
+
+| Feature | Model / Method | Safety Boundary |
+| :--- | :--- | :--- |
+| **Challenge Drafter & Restrictive-Clause Scanner** | `gemini-2.5-flash` (strict Zod JSON output) | Drafts outcome briefs, flags missing baselines & restrictive clauses (e.g. high turnover gates), and automatically runs deterministic eligibility + loophole audits. Transparent local-rule fallback if unconfigured. |
+| **Semantic Startup Matching** | `gemini-embedding-001` (768-dim vectors + cosine similarity) | Cached on `StartupProfile` (invalidated on edits) for natural-language search across opted-in startups. **Zero bonus marks** in eligibility or evaluation. Lexical fallback if unconfigured. |
+| **Unsupervised Evidence Anomaly Detector** | MAD Modified Z-score bursts, CV uniformity, SLA-cutoff clustering, duplicate concentration, missing-log streak | Scores `0–100` risk level purely as **advisory signals** for human inspectors — never auto-rejects submissions. |
 
 ---
 
@@ -37,11 +50,21 @@ All decision math lives deterministically in `packages/domain/src/index.ts` (zer
 
 | Round | City / Sector | Status | Budget & Phased Milestones |
 | --- | --- | --- | --- |
-| `VAD-01` | Vadodara · Waste collection | `DECIDED` (active pilot) | ₹50,000 · 1 phase (`88 → 89 → 90`, signed off, cert missing, 2/5 wards clear) |
+| `VAD-01` | Vadodara · Waste collection | `DECIDED` (active pilot) | ₹50,000 · 1 phase (`88 → 89 → 90`, validated, cert pending, 2/5 wards clear) |
 | `VAD-02` | Vadodara · Water-leak response | `OPEN` | ₹1,20,000 · 2 phases (₹40k setup + ₹80k SLA) |
-| `VAD-03` | Vadodara · Street-light dispatch | `DRAFT` | ₹75,000 · 1 phase (ready for live Stress Test & Impact Sim) |
+| `VAD-03` | Vadodara · Street-light dispatch | `DRAFT` | ₹75,000 · 1 phase (ready for live Stress Test & Impact Simulator) |
 | `SUR-01` | Surat · BRTS crowding alerts | `OPEN` | ₹2,50,000 · 2 phases (₹1.0L setup + ₹1.5L latency) |
 | `AHM-01` | Ahmedabad · Cold-chain clinics | `OPEN` | ₹1,80,000 · 3 phases (₹60k × 3) |
+
+---
+
+## Tech Stack & Architecture
+
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, TanStack Query (`apps/web`)
+- **Backend:** Node.js, Express, Mongoose, Zod, PDFKit, `csv-parse`, Nodemailer (`apps/api`, compiled via `tsup` for Vercel Node runtime at `api/index.js`)
+- **Database & Storage:** MongoDB Atlas (replica set with ACID transactions; `fileblobs` collection via `STORAGE_BACKEND=mongo` on Vercel) + local standalone/Docker fallback
+- **AI / ML:** Google Gemini API (`gemini-2.5-flash` + `gemini-embedding-001`) + deterministic statistical anomaly detection
+- **Auth & Security:** **Argon2id** password hashing, short-lived JWT access + rotating refresh tokens in **HttpOnly** cookies, CSRF token (`x-csrf-token` + `Origin` check), **6-digit numeric email OTP** (HMAC-SHA256 hashed, 10-min expiry, 5-attempt cap, 60 s resend cooldown) alongside single-use 24-hour verification links, **6-role RBAC** (`PLATFORM_ADMIN`, `OFFICER`, `STARTUP_MEMBER`, `EXPERT`, `VALIDATOR`, `FINANCE`), and independent admin approvals.
 
 ---
 
@@ -53,33 +76,33 @@ All decision math lives deterministically in `packages/domain/src/index.ts` (zer
 # 1. Install all workspace dependencies
 npm install
 
-# 2. Configure environment
+# 2. Configure environment (copy template, never commit .env)
 cp .env.example .env
-# Set a long random JWT_SECRET (32+ chars) and MONGODB_URI.
-# - Local MongoDB standalone: MONGODB_URI=mongodb://127.0.0.1:27017/pilotdocket (transactions auto-disabled for dev only)
-# - Docker Compose replica set (ACID transactions): npm run db:up
-# - MongoDB Atlas: mongodb+srv://<user>:<password>@<cluster>.mongodb.net/pilotdocket?retryWrites=true&w=majority
+# Required:
+#   JWT_SECRET=<random 32+ char string>
+#   MONGODB_URI=mongodb://127.0.0.1:27017/pilotdocket
+#   (or MongoDB Atlas: mongodb+srv://<db_user>:<db_password>@<cluster>.mongodb.net/pilotdocket?retryWrites=true&w=majority)
+# Optional:
+#   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS  (Gmail App Password; blank writes to .data/mail/*.json)
+#   GEMINI_API_KEY                                 (blank uses transparent local rule/keyword fallbacks)
 
-# 3. Seed multi-city demo data (writes random per-account passwords to gitignored docs/demo-credentials.txt)
+# 3. Seed multi-city demo data (writes random local passwords to gitignored docs/demo-credentials.txt)
 npm run seed:demo
 
 # 4. Run API (http://127.0.0.1:4000) and Web (http://127.0.0.1:5173)
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**.
+Open **http://127.0.0.1:5173**. For production deployment on **Vercel + MongoDB Atlas**, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-### Demo Accounts (passwords generated locally in `docs/demo-credentials.txt`)
+### Seeded Demo Accounts (passwords written locally to `docs/demo-credentials.txt`)
 
 - **Platform Admin:** `admin@pilotdocket.example`
-- **Vadodara Officer:** `officer@vadodara.example` *(plus pending `pending.officer@vadodara.example`)*
-- **Surat Officer:** `officer@surat.example`
-- **Experts (masked scoring):** `expert@reviewers.example`, `expert2@reviewers.example`
+- **Department Officers:** `officer@vadodara.example`, `officer@surat.example` *(plus pending `pending.officer@vadodara.example`)*
+- **Experts (blind scoring):** `expert@reviewers.example`, `expert2@reviewers.example`
 - **Independent Validator:** `validator@validators.example`
 - **Finance Reviewer:** `finance@reviewers.example`
 - **Startups (S1–S8):** `looproute@startups.example`, `wardpath@startups.example`, `civicloop@startups.example`, `cleanarc@startups.example`, `streetleaf@startups.example`, `routeworks@startups.example`, `urbantrace@startups.example`, `wardfleet@startups.example`
-
-*(Outgoing verification, password-reset, and invitation emails write to `.data/mail/*.json` locally — no real email is sent. To bootstrap a non-demo admin, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` and run `npm run admin:bootstrap`.)*
 
 ---
 
@@ -92,17 +115,19 @@ PilotDocket/
 ├── apps/
 │   ├── web/              # React 18 + TypeScript + Vite + Tailwind + Recharts SPA
 │   │   └── public/
+│   │       ├── brand/    # Official PilotDocket SVG logos & PNG icons
 │   │       └── demo-files/   # 8 downloadable synthetic CSV/JSON test datasets (/resources)
-│   └── api/              # Express REST API, Mongoose models, auth/RBAC, services, PDF/CSV exports
+│   └── api/              # Express REST API, Mongoose models, auth/OTP/RBAC, Gemini client, exports
 ├── packages/
-│   ├── domain/           # Pure deterministic rules engine (34 unit tests)
+│   ├── domain/           # Pure deterministic rules & anomaly detection engine (37 tests)
 │   └── contracts/        # Shared Zod schemas and constants
 ├── reference/            # Isolated worked-example reference logic (19 tests)
 ├── scripts/              # Brand SVG → PNG asset generator
 ├── docs/                 # Teammate PDF guide, DEPLOYMENT.md, DEMO.md, TEST_RESULTS.md, PS12_COVERAGE.md
 ├── docker-compose.yml    # Local MongoDB single-node replica set (rs0)
 ├── vercel.json           # Single-project Vercel config (apps/web + /api/index serverless API)
-└── .env.example          # Environment variable template (no secrets)
+├── .env.example          # Environment variable template (no secrets)
+└── LICENSE               # MIT License
 ```
 
 ---
@@ -114,21 +139,12 @@ npm run dev                  # Start API (:4000) and web (:5173)
 npm run build                # Build API (tsup) and web (tsc + Vite)
 npm run typecheck            # Strict TypeScript across all 4 workspaces
 npm run lint                 # ESLint flat config
-npm run test:domain          # 34 pure domain-logic tests
-npm run test:integration     # 24 API tests (19 integration on MongoMemoryReplSet + 5 unit)
+npm run test:domain          # 37 domain-logic & anomaly-detector unit tests
+npm run test:integration     # 25 API tests (20 integration on MongoMemoryReplSet + 5 unit)
 node --test reference/rules.test.mjs   # 19 isolated reference tests
-npm run seed:demo            # Seed multi-city demo workspace (default: signed_certificate_missing)
+npm run seed:demo            # Seed multi-city demo workspace
 npm run demo:checkpoint -- <draft|ready_for_scoring|active_trial|signed_certificate_missing>
 ```
-
----
-
-## Architecture & Security
-
-- **Authentication:** Email + password hashed with **Argon2id**, short-lived JWT access + rotating refresh tokens in **HttpOnly** cookies, CSRF token (`x-csrf-token` + `Origin` check), single-use time-limited verification/reset/invitation tokens, server-side session revocation.
-- **Role-Based Access Control (6 roles):** `PLATFORM_ADMIN`, `OFFICER`, `STARTUP_MEMBER`, `EXPERT`, `VALIDATOR`, `FINANCE`. Verified emails alone never grant authority; org memberships require independent admin approval or scoped invitations.
-- **37 Mongoose Collections** storing persistent records, versioned agreements/claims/assessments, append-only audit events, SHA-256 digests, notifications, and idempotency keys.
-- **Runtime DB Detection:** Automatically enables full ACID multi-document transactions on MongoDB replica sets / Atlas (`hello.setName`), and safely supports standalone local `mongod` in development only.
 
 ---
 
@@ -136,5 +152,5 @@ npm run demo:checkpoint -- <draft|ready_for_scoring|active_trial|signed_certific
 
 - **No real payments, legal signatures, or government certificates** — finance settlements are `SETTLED_SIMULATED` records; acknowledgements and uploaded certificates are prototype records.
 - **No live DPIIT / Startup India or GeM APIs** — recognition numbers are unverified self-entered references (`GEM_CONNECTOR_URL` / `STARTUP_REGISTRY_CONNECTOR_URL` are disabled when empty).
-- **Local mail & file storage** — `.data/mail` stores JSON emails locally unless SMTP is configured; `.data/files` holds private uploads outside the web root (malware scanning is not configured).
+- **Local mail & uploads when unconfigured** — `.data/mail` stores JSON emails unless SMTP is configured; `.data/files` holds private local uploads (Vercel uses MongoDB `fileblobs`); malware scanning is not configured.
 - **Not legal/procurement certification** — independent security, legal, and procurement review is required before real public use.
