@@ -256,13 +256,28 @@ const toLocalInput = (iso: any) => {
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour') === '24' ? '00' : get('hour')}:${get('minute')}`;
 };
-const fromLocalInput = (v: string) => (v ? `${v}:00+05:30` : '');
+const fromLocalInput = (v: string) => {
+  if (!v) return '';
+  const trimmed = v.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00+05:30`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}+05:30`;
+  return trimmed;
+};
+
+function stepForField(field: string): number {
+  const f = String(field || '');
+  if (/^(closeAt|trialStartAt|trialDays|correctionWindowDays|budgetINR|milestones|targetPercent|measurementMode|metric|measurementFormula|evidenceSource)/.test(f)) return 2;
+  if (/^(eligibility|eligibilityRationale|discretionaryApproval)/.test(f)) return 3;
+  if (/^(weights|reviewerPlan|reviewerPlanNote|tieProcess|dataIpTerms|security|riskPrompts)/.test(f)) return 4;
+  return 1;
+}
 
 export function ChallengeEditPage() {
   const { id } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
   const q = useQuery<any>({ queryKey: ['gov', 'challenge', id], queryFn: () => api(`/api/v1/gov/challenges/${id}`) });
+  const reviewersQ = useQuery<{ reviewers: any[] }>({ queryKey: ['gov', 'reviewers'], queryFn: () => api('/api/v1/gov/reviewers') });
   const [step, setStep] = useState(1);
   const [f, setF] = useState<any>(null);
   const [dirty, setDirty] = useState(false);
@@ -291,7 +306,7 @@ export function ChallengeEditPage() {
       measurementFormula: r.measurementFormula ?? '', evidenceSource: r.evidenceSource ?? '',
       metric: r.metric ?? { unit: 'hours', baseline: null, target: null, operator: '<=', source: '', observed: null },
       eligibility: { minTurnoverLakh: r.eligibility?.minTurnoverLakh ?? 0, minYears: r.eligibility?.minYears ?? 0, requireVerified: true, requireFieldReady: true },
-      eligibilityRationale: r.eligibilityRationale ?? '', reviewerPlanNote: r.reviewerPlanNote ?? '',
+      eligibilityRationale: r.eligibilityRationale ?? '', reviewerPlan: (r.reviewerPlan ?? []).map(String), reviewerPlanNote: r.reviewerPlanNote ?? '',
       weights: r.weights ?? { quality: 50, rollout: 30, costValue: 20 }, tieProcess: r.tieProcess ?? '',
       dataIpTerms: r.dataIpTerms ?? '', security: r.security ?? '', riskPrompts: r.riskPrompts ?? '',
       tags: (r.tags ?? []).join(', '), lockVersion: r.lockVersion
@@ -328,7 +343,7 @@ export function ChallengeEditPage() {
     const body: any = {
       expectedVersion: f.lockVersion,
       title: f.title, outcome: f.outcome, sector: f.sector, geography: f.geography, stage: f.stage,
-      currentIssue: f.currentIssue, baseline: f.baseline || null, baselineUnavailableReason: f.baseline ? '' : f.baselineUnavailableReason,
+      currentIssue: f.currentIssue, baseline: f.baseline ?? '', baselineUnavailableReason: f.baseline ? '' : f.baselineUnavailableReason,
       responsibleOfficer: f.responsibleOfficer, visibility: f.visibility, trialDays: Number(f.trialDays) || 30, scope: f.scope,
       budgetINR: Number(f.budgetINR) || 0,
       milestones: (f.milestones ?? []).filter((m: any) => m.title).map((m: any) => ({
@@ -336,16 +351,17 @@ export function ChallengeEditPage() {
         dueAt: m.dueAt ? fromLocalInput(m.dueAt) : null, paymentConditions: m.paymentConditions ?? '', evidenceRequirements: m.evidenceRequirements ?? ''
       })),
       targetPercent: Number(f.targetPercent) || 0,
-      closeAt: fromLocalInput(f.closeAt), trialStartAt: fromLocalInput(f.trialStartAt),
       correctionWindowDays: Number(f.correctionWindowDays) || 7,
       measurementMode: f.measurementMode, measurementFormula: f.measurementFormula, evidenceSource: f.evidenceSource,
       weights: { quality: Number(f.weights.quality), rollout: Number(f.weights.rollout), costValue: Number(f.weights.costValue) },
       eligibility: { minTurnoverLakh: Number(f.eligibility.minTurnoverLakh) || 0, minYears: Number(f.eligibility.minYears) || 0, requireVerified: true, requireFieldReady: true },
-      eligibilityRationale: f.eligibilityRationale, reviewerPlanNote: f.reviewerPlanNote,
+      eligibilityRationale: f.eligibilityRationale, reviewerPlan: (f.reviewerPlan ?? []).map(String), reviewerPlanNote: f.reviewerPlanNote,
       tieProcess: f.tieProcess, dataIpTerms: f.dataIpTerms, security: f.security, riskPrompts: f.riskPrompts,
       tags: String(f.tags || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
       publicFileIds: files.map((x) => x.id)
     };
+    if (f.closeAt) body.closeAt = fromLocalInput(f.closeAt);
+    if (f.trialStartAt) body.trialStartAt = fromLocalInput(f.trialStartAt);
     if (f.measurementMode === 'REVIEWED_METRIC' && f.metric) {
       body.metric = { unit: f.metric.unit || 'hours', baseline: f.metric.baseline === '' || f.metric.baseline === null ? null : Number(f.metric.baseline), target: Number(f.metric.target), operator: f.metric.operator || '<=', source: f.metric.source || '', observed: f.metric.observed === '' || f.metric.observed === null ? null : Number(f.metric.observed) };
     } else body.metric = null;
@@ -397,6 +413,16 @@ export function ChallengeEditPage() {
   const previewRound = { ...fixedRound, ...f, milestones: (f.milestones ?? []).map((m: any) => ({ ...m, amountPaise: Math.round((Number(m.amountINR) || 0) * 100) })) };
   const weightsTotal = Number(f.weights.quality) + Number(f.weights.rollout) + Number(f.weights.costValue);
   const milestoneTotal = (f.milestones ?? []).reduce((s: number, m: any) => s + (Number(m.amountINR) || 0), 0);
+  const experts = (reviewersQ.data?.reviewers ?? []).filter((r: any) => r.role === 'EXPERT');
+  const toggleReviewer = (userId: string, checked: boolean) => {
+    setF((p: any) => {
+      const cur: string[] = (p.reviewerPlan ?? []).map(String);
+      const next = checked ? [...new Set([...cur, userId])] : cur.filter((x) => x !== userId);
+      return { ...p, reviewerPlan: next };
+    });
+    setDirty(true);
+    setFlash(null);
+  };
 
   const stepTitles = ['Outcome and scope', 'Trial, budget and measurement', 'Eligibility gates', 'Evaluation and terms', 'Review and publish'];
   return (
@@ -545,6 +571,38 @@ export function ChallengeEditPage() {
               </div>
               <p className={`mt-2 text-sm tnum ${weightsTotal === 100 ? 'text-teal' : 'text-red-text'}`} role="status">Weights total: {weightsTotal} / 100 {weightsTotal !== 100 ? '— must equal 100.' : ''}</p>
               <div className="mt-4 space-y-4">
+                <div className="border border-rule rounded-lg p-4 bg-paper/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="label !mb-0">Planned approved expert reviewers (required)</p>
+                      <p className="hint mt-0.5">Select at least one active expert from your department before publishing. Named bid assignments happen after the round closes.</p>
+                    </div>
+                    <ActionButton variant="ghost" className="btn-sm" busy={reviewersQ.isFetching} onClick={() => reviewersQ.refetch()}>Refresh list</ActionButton>
+                  </div>
+                  {reviewersQ.isLoading ? (
+                    <div className="mt-3"><LoadingBlock rows={1} label="Loading approved experts" /></div>
+                  ) : reviewersQ.isError ? (
+                    <div className="mt-3"><ErrorPanel error={reviewersQ.error} onRetry={() => reviewersQ.refetch()} /></div>
+                  ) : experts.length === 0 ? (
+                    <div className="mt-3">
+                      <Notice kind="warn">No active approved expert reviewers exist in this department yet. Ask your Platform Admin to invite an <strong>Expert evaluator</strong> at <span className="font-mono text-[12px]">/admin/invitations</span>, have them accept the email link, then click <strong>Refresh list</strong>.</Notice>
+                    </div>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      {experts.map((ex: any) => (
+                        <Checkbox
+                          key={ex.userId}
+                          checked={(f.reviewerPlan ?? []).includes(String(ex.userId))}
+                          onChange={(checked) => toggleReviewer(String(ex.userId), checked)}
+                          label={`${ex.name} (${ex.email})`}
+                        />
+                      ))}
+                      <p className={`text-[12.5px] pt-1 ${(f.reviewerPlan ?? []).length > 0 ? 'text-teal font-medium' : 'text-red-text'}`}>
+                        Selected: {(f.reviewerPlan ?? []).length} {(f.reviewerPlan ?? []).length > 0 ? '— ready' : '— select at least one expert before publishing'}
+                      </p>
+                    </div>
+                  )}
+                </div>
                 <Field label="Reviewer plan note" htmlFor="e-rplan"><Textarea id="e-rplan" value={f.reviewerPlanNote} onChange={(e) => set('reviewerPlanNote', e.target.value)} placeholder="Planned number and kind of reviewers. Named assignments happen after close." /></Field>
                 <Field label="Tie process" htmlFor="e-tie"><Textarea id="e-tie" value={f.tieProcess} onChange={(e) => set('tieProcess', e.target.value)} /></Field>
                 <Field label="Data and IP terms" htmlFor="e-dataip"><Textarea id="e-dataip" value={f.dataIpTerms} onChange={(e) => set('dataIpTerms', e.target.value)} /></Field>
@@ -559,7 +617,7 @@ export function ChallengeEditPage() {
               <Card>
                 <h2 className="font-semibold">Step 5 · Preview the exact public call</h2>
                 <p className="text-sm text-muted mt-1">This preview reflects the saved draft. Missing fields and warnings are listed below; publishing freezes scope, terms, target, weights, eligibility, time zone, evidence requirements and closing time.</p>
-                <MissingList missing={d.missing} />
+                <MissingList missing={d.missing} onJump={setStep} />
                 <PublicPreview round={previewRound} organisation={d.publishedRound ? undefined : undefined} />
               </Card>
               <Card>
@@ -590,7 +648,7 @@ export function ChallengeEditPage() {
             <ActionButton variant="ghost" disabled={step <= 1} onClick={() => setStep((s) => Math.max(1, s - 1))}>← Previous step</ActionButton>
             <div className="flex flex-wrap gap-2">
               <ActionButton variant="secondary" busy={busy} onClick={() => save(false)}>Save draft</ActionButton>
-              {step < 5 && <ActionButton busy={busy} onClick={async () => { const ok = await save(true); if (ok) setStep((s) => Math.min(5, s + 1)); }}>Save and continue →</ActionButton>}
+              {step < 5 && <ActionButton busy={busy} onClick={() => save(true)}>Save and continue →</ActionButton>}
             </div>
           </div>
         </div>
@@ -622,12 +680,26 @@ function draftBadge(dirty: boolean, flash: string | null) {
   return <span className="status-neutral">Draft on server</span>;
 }
 
-function MissingList({ missing }: { missing: any[] }) {
+function MissingList({ missing, onJump }: { missing: any[]; onJump?: (step: number) => void }) {
   if (!missing?.length) return <Notice kind="good">All required fields are complete. Review the preview and publish when ready.</Notice>;
   return (
     <div className="mt-3">
       <Notice kind="warn">Before publishing, complete these {missing.length} item(s):</Notice>
-      <ul className="mt-2 text-sm list-disc pl-5 space-y-0.5">{missing.map((m: any, i: number) => <li key={i}><span className="font-medium">{m.field ?? m.label ?? 'Field'}:</span> {m.message ?? m.reason ?? String(m)}</li>)}</ul>
+      <ul className="mt-2 text-sm list-disc pl-5 space-y-1">
+        {missing.map((m: any, i: number) => {
+          const targetStep = stepForField(m.field);
+          return (
+            <li key={i}>
+              <span className="font-medium">{m.field ?? m.label ?? 'Field'}:</span> {m.message ?? m.reason ?? String(m)}
+              {onJump ? (
+                <button type="button" className="link ml-2 text-[12.5px] font-medium" onClick={() => onJump(targetStep)}>
+                  Go to Step {targetStep} →
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
